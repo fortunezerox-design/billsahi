@@ -1,0 +1,9 @@
+{
+  "_note": "Fill from the official NEPRA/LESCO 2026 tariff notification. All values below are null until verified; code must not fall back to hardcoded numbers.",
+  "source": null,
+  "effective_from": null,
+  "residential_slabs": [],
+  "fixed_charges": {},
+  "taxes": {},
+  "rules": {}
+}
