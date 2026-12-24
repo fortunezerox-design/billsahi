@@ -9,7 +9,7 @@ under three minutes.
 
 ```bash
 cd billsahi
-PYTHONPATH=backend python -m pytest backend/tests -q      # 196 passed — say this number out loud once
+PYTHONPATH=backend python -m pytest backend/tests -q      # 198 passed — say this number out loud once
 PYTHONPATH=backend python scripts/run_nepra_eval.py       # 12 of 12 — and then immediately say it is reconstructed
 ./run.sh                                                  # app on http://localhost:8000
 ```

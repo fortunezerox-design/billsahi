@@ -247,7 +247,7 @@ Whoever is not speaking stands where the judges can see them, looking at the jud
 
 - [ ] Rehearse the full pitch **out loud, standing up, with a stopwatch** — three times minimum
 - [ ] Run the demo on the actual laptop and the actual projector cable if you can
-- [ ] `PYTHONPATH=backend python -m pytest backend/tests -q` → **196 passed**. Say this number once.
+- [ ] `PYTHONPATH=backend python -m pytest backend/tests -q` → **198 passed**. Say this number once.
 - [ ] Charge the laptop, bring the charger, bring a HDMI/USB-C adapter
 - [ ] Screenshot of the verdict card saved to the desktop as backup
 - [ ] Everyone can say the one line: *AI reads the bill. Rules make the decision.*

@@ -29,12 +29,12 @@ Deploying to Vercel instead? See **[VERCEL.md](VERCEL.md)** — the repository i
 Open <http://localhost:8000>. The app, the API and the sample bills are all served from one process.
 
 ```bash
-PYTHONPATH=backend python -m pytest backend/tests -q     # 196 tests
+PYTHONPATH=backend python -m pytest backend/tests -q     # 198 tests
 PYTHONPATH=backend python scripts/run_nepra_eval.py       # agreement with NEPRA's findings
 ```
 
 **No API key is required.** With no `ANTHROPIC_API_KEY` the app reads bills with local OCR
-(`rapidocr-onnxruntime`, installed by `requirements-local.txt`) or from a PDF's own text layer, and a
+(`rapidocr`, installed by `requirements.txt` — including on Vercel) or from a PDF's own text layer, and a
 six-field manual form is always available. Set `ANTHROPIC_API_KEY` (see `.env.example`) and Claude
 Haiku reads the bill instead — well under one rupee per bill. The rule engine is identical either way.
 
@@ -150,7 +150,7 @@ backend/app/
   privacy/          masking — name, address, reference, meter number
   data/             sample bills, NEPRA-derived regression cases
   main.py           FastAPI
-backend/tests/      196 tests
+backend/tests/      198 tests
 scripts/            sample-bill generator, NEPRA agreement harness, public/ sync
 api/index.py        Vercel entry point   ·   vercel.json   ·   public/ (what Vercel serves)
 ```
