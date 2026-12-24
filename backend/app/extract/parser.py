@@ -582,12 +582,29 @@ class BillTextParser:
             for offset, nxt in enumerate(self.lines[i + 1:i + 3], start=1):
                 nums = self._pure_numbers(nxt)
                 if len(nums) >= 2:
-                    result["meter_reading_previous"] = nums[0]
-                    result["meter_reading_current"] = nums[1]
-                    if "UNITS" in line and "MF" not in line and len(nums) >= 3:
-                        result["units_billed"] = nums[2]
-                    elif len(nums) >= 3 and abs(nums[2] - (nums[1] - nums[0])) <= 1:
-                        result["units_billed"] = nums[2]   # third column equals the difference: it is the units
+                    # Rows often carry extra leading cells (MF multiplier, meter
+                    # number) before the readings. Prefer the consecutive triple
+                    # that satisfies present - previous == units; it cannot be a
+                    # coincidence, and it self-corrects column shifts between
+                    # OCR engines. Fall back to the first two numbers otherwise.
+                    chosen = None
+                    for k in range(len(nums) - 2):
+                        a, b, c = nums[k], nums[k + 1], nums[k + 2]
+                        if (0 < a <= 99_999_999 and b > a and 0 < c <= 20000
+                                and abs((b - a) - c) <= 1):
+                            chosen = (a, b, c)
+                            break
+                    if chosen is not None:
+                        result["meter_reading_previous"] = chosen[0]
+                        result["meter_reading_current"] = chosen[1]
+                        result["units_billed"] = chosen[2]
+                    else:
+                        result["meter_reading_previous"] = nums[0]
+                        result["meter_reading_current"] = nums[1]
+                        if "UNITS" in line and "MF" not in line and len(nums) >= 3:
+                            result["units_billed"] = nums[2]
+                        elif len(nums) >= 3 and abs(nums[2] - (nums[1] - nums[0])) <= 1:
+                            result["units_billed"] = nums[2]   # third column equals the difference: it is the units
                     # dates are often printed in a row under the readings
                     for dline in self.lines[i + offset + 1:i + offset + 3]:
                         found_dates = []
@@ -770,6 +787,20 @@ class BillTextParser:
             if _sd and not data.get("sub_division"):
                 data["sub_division"] = _sd
                 self.found["sub_division"] = (_sd, 0.7)
+
+        # Rescue: an "S/O" line is unambiguously the consumer's name line on
+        # LESCO bills. Prefer it over a mis-grabbed column header (some OCR
+        # engines merge the NAME & ADDRESS header row across columns).
+        if not re.search(r"\bS/O\b", data.get("consumer_name") or ""):
+            for _line in self.lines:
+                _sm = re.search(r"([A-Z][A-Z .]{2,40}?)\s+S/O\b", _line.upper())
+                if _sm and not re.search(r"(SUB DIVISION|TARIFF|FEEDER|CATEGORY)", _sm.group(1)):
+                    if (not data.get("consumer_name")
+                            or re.search(r"(Sub Division|Tariff|Feeder|Category)", data["consumer_name"], re.I)):
+                        _candidate = _sm.group(1).strip().title()
+                        data["consumer_name"] = _candidate
+                        self.found["consumer_name"] = (_candidate, 0.82)
+                    break
 
         # ── tariff and connection ────────────────────────────────────────
         m = self._search([r"TARIFF\s*(?:CODE|CATEGORY)?", r"TARIFF"],
@@ -1030,6 +1061,14 @@ class BillTextParser:
             if val is not None:
                 data[field] = val
 
+        # A "taxes" figure exactly equal to the energy charges is a column
+        # mis-grab (the TAXES header can sit over the energy amount in
+        # two-column layouts). Drop it so tariff defaults apply instead.
+        if (data.get("taxes_total") is not None and data.get("energy_charges") is not None
+                and float(data["taxes_total"]) == float(data["energy_charges"])):
+            del data["taxes_total"]
+            self.found.pop("taxes_total", None)
+
         if "total_payable" not in data and "payable_within_due_date" in data:
             data["total_payable"] = data["payable_within_due_date"]
             self.found["total_payable"] = (data["total_payable"], 0.82)
@@ -1086,6 +1125,12 @@ class BillTextParser:
                 if _prev_key in history and "previous_year_same_month_units" not in data:
                     data["previous_year_same_month_units"] = history[_prev_key]
                     self.found["previous_year_same_month_units"] = (history[_prev_key], 0.75)
+
+        # Normalise a two-digit billing-month year ("Dec-26" -> "Dec-2026") so
+        # month arithmetic (same month last year, history merging) lines up.
+        _bm = re.match(r"^([A-Za-z]{3,9})[- ](\d{2})$", str(data.get("billing_month") or "").strip())
+        if _bm:
+            data["billing_month"] = f"{_bm.group(1).title()}-20{_bm.group(2)}"
 
         bill = BillData(**data)
         confidence = FieldConfidence(values={k: v[1] for k, v in self.found.items()})

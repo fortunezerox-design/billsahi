@@ -50,6 +50,8 @@ const STRINGS = {
     'complaint.include': 'Include my name, address and reference number (needed to file it)',
     'complaint.copy': 'Copy the complaint', 'complaint.download': 'Download as a text file',
     'complaint.share': 'Share on WhatsApp',
+    'complaint.emailLesco': 'Email to LESCO (Gmail)', 'complaint.emailNepra': 'Email to NEPRA (Gmail)',
+    'complaint.emailNote': "Opens Gmail with the department's address, subject and complaint already typed in. Review it before sending — and attach your bill photo in Gmail if you want.",
     'complaint.disclaimer': 'BillSahi shows a possible violation of a named rule. It does not allege fraud and it is not legal advice. Whether to send this complaint is entirely your decision.',
     'common.back': 'Back',
     'footer.built': 'Built for HackX 2026 · SPADES, LUMS · by The Mickey Mouse Clubhouse. Bills are processed in memory and never stored.',
@@ -97,6 +99,8 @@ const STRINGS = {
     'complaint.include': 'میرا نام، پتہ اور ریفرنس نمبر شامل کریں (درج کروانے کے لیے ضروری)',
     'complaint.copy': 'شکایت کاپی کریں', 'complaint.download': 'ٹیکسٹ فائل محفوظ کریں',
     'complaint.share': 'واٹس ایپ پر بھیجیں',
+    'complaint.emailLesco': 'لیسکو کو ای میل (Gmail)', 'complaint.emailNepra': 'نیپرا کو ای میل (Gmail)',
+    'complaint.emailNote': 'Gmail کھلے گا جس میں متعلقہ محکمے کا ای میل ایڈریس، موضوع اور شکایت پہلے سے لکھی ہوگی۔ بھیجنے سے پہلے ضرور دیکھ لیں — اور چاہیں تو Gmail میں بل کی تصویر منسلک کر دیں۔',
     'complaint.disclaimer': 'بل ساہی کسی نامزد اصول کی ممکنہ خلاف ورزی دکھاتا ہے۔ یہ فراڈ کا الزام نہیں اور قانونی مشورہ نہیں۔ شکایت بھیجنے یا نہ بھیجنے کا فیصلہ مکمل طور پر آپ کا ہے۔',
     'common.back': 'واپس',
     'footer.built': 'ہیکس ۲۰۲۶ · اسپاڈیز، لمز · دی مکی ماؤس کلب ہاؤس کی جانب سے۔ بل میموری میں پروسیس ہوتے ہیں، کبھی محفوظ نہیں ہوتے۔',
@@ -106,7 +110,7 @@ const STRINGS = {
 /* ─────────────────────────── state ─────────────────────────── */
 const state = {
   lang: 'en', fields: {}, confidence: {}, source: null, sourceDetail: '',
-  report: null, complaint: null, addressee: 'lesco', clang: 'ur', about: null,
+  report: null, complaint: null, addressee: 'lesco', clang: 'ur', about: null, emailDocs: { lesco: null, nepra: null },
   warnings: [], earlierFiles: [], historySummary: null,
 };
 
@@ -793,6 +797,26 @@ async function complaintReady() {
   return Boolean(t.trim() && !t.startsWith('Complaint could not') && !t.startsWith('شکایت تیار نہ') && !t.startsWith('Writing your complaint'));
 }
 
+function emailSubjectFor(doc) {
+  const lines = (doc.body || '').split('\n');
+  const line = lines.find((l) => /subject\s*:/i.test(l) || l.includes('موضوع:'));
+  if (line) {
+    const cleaned = line.replace(/^.*?(subject\s*:|موضوع:)\s*/i, '').trim();
+    if (cleaned) return cleaned;
+  }
+  const ref = state.fields.reference_number || '';
+  const month = state.fields.billing_month || '';
+  return ('Electricity bill complaint' + (ref ? ' — ' + ref : '') + (month ? ' — ' + month : '')).trim();
+}
+
+/** Gmail compose URL with To/Subject/Body pre-filled — opens Gmail directly. */
+function gmailComposeUrl(doc) {
+  return 'https://mail.google.com/mail/?view=cm&fs=1'
+    + '&to=' + encodeURIComponent(doc.recipient_email || '')
+    + '&su=' + encodeURIComponent(emailSubjectFor(doc))
+    + '&body=' + encodeURIComponent(doc.body || '');
+}
+
 function renderComplaint() {
   if (!state.complaint) return;
   const docs = state.complaint.complaints.filter((d) => d.lang === state.clang);
@@ -804,6 +828,23 @@ function renderComplaint() {
   const note = $('#privacyNote');
   note.className = 'notice notice-info';
   note.textContent = state.complaint.privacy_note;
+  // Email buttons: one per department in the current draft, address pre-filled.
+  state.emailDocs = {
+    lesco: state.complaint.complaints.find((d) => d.department === 'lesco' && d.lang === state.clang) || null,
+    nepra: state.complaint.complaints.find((d) => d.department === 'nepra' && d.lang === state.clang) || null,
+  };
+  let anyEmail = false;
+  [['emailLesco', 'lesco'], ['emailNepra', 'nepra']].forEach(([id, dept]) => {
+    const a = document.getElementById(id);
+    const d = state.emailDocs[dept];
+    if (a) {
+      const show = Boolean(d && d.recipient_email);
+      a.hidden = !show;
+      if (show) { a.href = gmailComposeUrl(d); anyEmail = true; }
+    }
+  });
+  const emailNote = $('#emailNote');
+  if (emailNote) emailNote.hidden = !anyEmail;
 }
 
 function complaintText() { const pre = $('#complaintText'); return pre ? pre.textContent : ''; }

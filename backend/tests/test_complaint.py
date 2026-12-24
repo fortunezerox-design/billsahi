@@ -122,3 +122,21 @@ def test_complaint_lists_the_clauses_it_cites():
     res = build("late-reading-slab-jump")
     assert res.violations_cited
     assert any("30 days" in c for c in res.violations_cited)
+
+
+def test_documents_carry_the_official_department_emails():
+    """Each copy names its department and the official complaint inbox for the Gmail button."""
+    res = build("late-reading-slab-jump")   # both departments by default
+    by_dept = {}
+    for c in res.complaints:
+        by_dept.setdefault(c.department, set()).add(c.recipient_email)
+    assert by_dept["lesco"] == {"ccms@pitc.com.pk"}
+    assert by_dept["nepra"] == {"cad@nepra.org.pk"}
+
+    res_l = build("late-reading-slab-jump", addressee="lesco")
+    assert {c.department for c in res_l.complaints} == {"lesco"}
+    assert {c.recipient_email for c in res_l.complaints} == {"ccms@pitc.com.pk"}
+
+    res_n = build("late-reading-slab-jump", addressee="nepra")
+    assert {c.department for c in res_n.complaints} == {"nepra"}
+    assert {c.recipient_email for c in res_n.complaints} == {"cad@nepra.org.pk"}

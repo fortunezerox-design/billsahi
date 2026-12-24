@@ -21,7 +21,33 @@ def ocr_available() -> bool:
         import rapidocr_onnxruntime  # noqa: F401
         return True
     except Exception:
+        pass
+    try:
+        import rapidocr  # noqa: F401  (v3 package, used in the Vercel bundle)
+        return True
+    except Exception:
         return False
+
+
+class _RapidOCRV3Adapter:
+    """rapidocr v3 returns an output object (.boxes/.txts/.scores); v1 returns
+    a list of [box, text, score]. Normalise v3 to the v1 shape for _engine_boxes."""
+
+    def __init__(self):
+        from rapidocr import RapidOCR
+        self._engine = RapidOCR()
+
+    def __call__(self, image):
+        result = self._engine(image)
+        if result is None:
+            return None, None
+        boxes = getattr(result, "boxes", None)
+        txts = getattr(result, "txts", None)
+        scores = getattr(result, "scores", None)
+        boxes = [] if boxes is None else boxes
+        txts = [] if txts is None else txts
+        scores = [] if scores is None else scores
+        return [[b, t, s] for b, t, s in zip(boxes, txts, scores)], None
 
 
 def _engine():
@@ -31,8 +57,11 @@ def _engine():
             from rapidocr_onnxruntime import RapidOCR
             _ocr_engine = RapidOCR()
         except Exception:
-            _ocr_failed = True
-            raise
+            try:
+                _ocr_engine = _RapidOCRV3Adapter()
+            except Exception:
+                _ocr_failed = True
+                raise
     return _ocr_engine
 
 
@@ -362,7 +391,7 @@ def pdf_to_text(content: bytes) -> str:
 
 def read_image_ocr(content: bytes) -> ExtractionResult:
     if not ocr_available():
-        raise RuntimeError("Local OCR is not installed. Install it with: pip install rapidocr-onnxruntime")
+        raise RuntimeError("Local OCR is not installed. Install it with: pip install rapidocr")
     text, score = ocr_image_to_text(content)
     if len(text.strip()) < 20:
         return ExtractionResult(

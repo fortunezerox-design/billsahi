@@ -336,6 +336,8 @@ class ComplaintDocument(BaseModel):
     title: str
     addressee: str
     body: str
+    department: str = ""            # "lesco" | "nepra" — which department this copy is for
+    recipient_email: Optional[str] = None   # official complaint inbox, for the Gmail button
 
 
 class ComplaintResponse(BaseModel):

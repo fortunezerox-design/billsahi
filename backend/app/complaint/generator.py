@@ -28,6 +28,16 @@ from ..schemas import (
 )
 from ..tariff.loader import load_tariff
 
+# Official complaint inboxes (checked against the departments' own pages):
+#   LESCO — PITC's Customer Complaint Management System, the complaint channel
+#           linked from LESCO's site: "Email ccms@pitc.com.pk" (ccms.pitc.com.pk).
+#   NEPRA — Consumer Affairs Division, which handles consumer complaints
+#           against licensees: cad@nepra.org.pk (nepra.org.pk contact page).
+DEPARTMENT_EMAILS = {
+    "lesco": "ccms@pitc.com.pk",
+    "nepra": "cad@nepra.org.pk",
+}
+
 NOT_LEGAL_ADVICE_EN = (
     "This document was prepared by BillSahi from the information you supplied. It is not legal advice, and "
     "BillSahi does not allege fraud. Sending it, and the statements it contains, are your own responsibility."
@@ -226,9 +236,11 @@ def build_complaints(
         body_ur = _lesco_urdu(bill, report, violations, warnings, over, tariff.label, id_ur, today_ur,
                               signer_ur, contact_en, address_en, ref_for_subject)
         docs.append(ComplaintDocument(lang="en", title="Complaint to LESCO — English",
-                                      addressee="Director Customer Services, LESCO", body=body_en))
+                                      addressee="Director Customer Services, LESCO", body=body_en,
+                                      department="lesco", recipient_email=DEPARTMENT_EMAILS["lesco"]))
         docs.append(ComplaintDocument(lang="ur", title="لیسکو کو شکایت — اردو",
-                                      addressee="ڈائریکٹر کسٹمر سروسز، لیسکو", body=body_ur))
+                                      addressee="ڈائریکٹر کسٹمر سروسز، لیسکو", body=body_ur,
+                                      department="lesco", recipient_email=DEPARTMENT_EMAILS["lesco"]))
 
     # ---------------------------------------------------------------- NEPRA
     if addressee in ("nepra", "both"):
@@ -237,9 +249,11 @@ def build_complaints(
         body_ur = _nepra_urdu(bill, report, violations, warnings, over, tariff.label, id_ur, today_ur,
                               signer_ur, contact_en, address_en, ref_for_subject)
         docs.append(ComplaintDocument(lang="en", title="Escalation to NEPRA — English",
-                                      addressee="Registrar / Consumer Complaints, NEPRA", body=body_en))
+                                      addressee="Registrar / Consumer Complaints, NEPRA", body=body_en,
+                                      department="nepra", recipient_email=DEPARTMENT_EMAILS["nepra"]))
         docs.append(ComplaintDocument(lang="ur", title="نیپرا کو اپیل — اردو",
-                                      addressee="رجسٹرار / کنزیومر شکایات، نیپرا", body=body_ur))
+                                      addressee="رجسٹرار / کنزیومر شکایات، نیپرا", body=body_ur,
+                                      department="nepra", recipient_email=DEPARTMENT_EMAILS["nepra"]))
 
     return ComplaintResponse(
         complaints=docs,

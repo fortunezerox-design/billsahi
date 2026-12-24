@@ -196,6 +196,14 @@ def test_the_app_serves_the_interface():
     assert "BillSahi" in r.text
 
 
+def test_gmail_email_buttons_are_wired():
+    js = client.get("/app.js").text
+    html = client.get("/").text
+    assert "mail.google.com/mail/?view=cm" in js
+    assert "emailLesco" in js and "emailNepra" in js
+    assert 'id="emailLesco"' in html and 'id="emailNepra"' in html
+
+
 def test_frontend_assets_are_served():
     assert client.get("/app.js").status_code == 200
     assert client.get("/styles.css").status_code == 200
