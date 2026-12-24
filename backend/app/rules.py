@@ -83,6 +83,17 @@ def energy_cost(units: float, category: str, cfg: Config) -> float:
     return cost
 
 
+def longest_average_run(history: list) -> list[str]:
+    """Months of the longest run of consecutive average bills."""
+    best: list[str] = []
+    run: list[str] = []
+    for h in history:
+        run = run + [h.month] if h.is_average else []
+        if len(run) > len(best):
+            best = run
+    return best
+
+
 def slab_thresholds(cfg: Config) -> list[int]:
     res = cfg["residential"]
     ts = {res["lifeline"]["max_units"], res["protected"]["max_units"]}
@@ -202,12 +213,7 @@ def check_r5_average_bills(bill: BillData, cfg: Config | None = None) -> dict:
     limit = cfg["rules"]["max_consecutive_average_bills"]
     title = "Repeated average billing"
     basis = f"CSM meter replacement: a defective meter must be replaced; no more than {limit} consecutive average bills."
-    best: list[str] = []
-    run: list[str] = []
-    for h in bill.history:
-        run = run + [h.month] if h.is_average else []
-        if len(run) > len(best):
-            best = run
+    best = longest_average_run(bill.history)
     if len(best) > limit:
         return _result("R5", title, "FLAG",
                        f"{len(best)} consecutive average bills: {', '.join(best)}.", basis)

@@ -11,7 +11,7 @@ TEST_CFG = {
     "currency": "PKR",
     "billing": {"standard_period_days": 30, "max_period_days": 30},
     "validation": {"max_plausible_period_days": 62},
-    "extraction": {"min_snapshot_confidence": 0.7},
+    "extraction": {"min_snapshot_confidence": 0.7, "min_field_confidence": 0.7},
     "rules": {"max_consecutive_average_bills": 2, "yoy_spike_ratio": 1.5},
     "residential": {
         "category_prefixes": ["A-1", "A1"],
@@ -72,14 +72,15 @@ def make_bill(**overrides) -> BillData:
 
 def long_bill(units=210, days=35, **overrides) -> BillData:
     """Bill whose period runs past 30 days."""
-    return make_bill(
+    data = dict(
         prev_reading_date=date(2026, 11, 1),
         reading_date=date(2026, 11, 1) + timedelta(days=days),
         present_reading=1000 + units,
         units_billed=units,
         snapshot_reading=1000 + units,
-        **overrides,
     )
+    data.update(overrides)
+    return make_bill(**data)
 
 
 @pytest.fixture

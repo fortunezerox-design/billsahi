@@ -14,7 +14,8 @@
   },
 
   "extraction": {
-    "min_snapshot_confidence": 0.7
+    "min_snapshot_confidence": 0.7,
+    "min_field_confidence": 0.7
   },
 
   "rules": {

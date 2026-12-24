@@ -1,0 +1,36 @@
+{
+  "_comment": "FAKE demo bill. 35-day period pushes a protected consumer over 200 units; no meter snapshot.",
+  "reference_no": "00 11111 2222222 U",
+  "consumer_name": "DEMO CONSUMER ONE",
+  "address": "HOUSE 1, DEMO STREET, LAHORE",
+  "tariff_category": "A-1(a)",
+  "billing_month": "2026-11",
+  "prev_reading_date": "2026-10-28",
+  "reading_date": "2026-12-02",
+  "prev_reading": 4310,
+  "present_reading": 4520,
+  "units_billed": 210,
+  "amount_billed": 9850,
+  "snapshot_present": false,
+  "snapshot_reading": null,
+  "history": [
+    {"month": "2025-11", "units": 150, "is_average": false},
+    {"month": "2025-12", "units": 130, "is_average": false},
+    {"month": "2026-01", "units": 120, "is_average": false},
+    {"month": "2026-02", "units": 125, "is_average": false},
+    {"month": "2026-03", "units": 140, "is_average": false},
+    {"month": "2026-04", "units": 160, "is_average": false},
+    {"month": "2026-05", "units": 180, "is_average": false},
+    {"month": "2026-06", "units": 190, "is_average": false},
+    {"month": "2026-07", "units": 195, "is_average": false},
+    {"month": "2026-08", "units": 185, "is_average": false},
+    {"month": "2026-09", "units": 170, "is_average": false},
+    {"month": "2026-10", "units": 155, "is_average": false}
+  ],
+  "field_confidence": {
+    "reference_no": 0.95, "consumer_name": 0.9, "address": 0.6, "tariff_category": 0.92,
+    "billing_month": 0.95, "prev_reading_date": 0.9, "reading_date": 0.9, "prev_reading": 0.93,
+    "present_reading": 0.93, "units_billed": 0.96, "amount_billed": 0.94, "snapshot_present": 0.95,
+    "snapshot_reading": 0.95, "history": 0.85
+  }
+}
