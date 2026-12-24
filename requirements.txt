@@ -1,0 +1,14 @@
+# BillSahi — runtime dependencies. This exact file is installed on Vercel.
+# It includes the local OCR engine (rapidocr v3, onnxruntime, headless OpenCV):
+# Vercel's Python function limit is 500 MB uncompressed with 300s duration, which
+# this set fits — so photos and scanned PDFs are read for free, no API key needed.
+# (ANTHROPIC_API_KEY is still optional: if set, Claude is preferred and OCR is the fallback.)
+fastapi>=0.110
+pydantic>=2.6
+python-multipart>=0.0.9
+httpx>=0.27
+pypdf>=4.2
+pymupdf>=1.24,<2   # <2 matters: pymupdf 2.x drags in layout/onnx extras (~200 MB) we never import
+pillow>=10.0
+rapidocr>=3.0
+onnxruntime>=1.17

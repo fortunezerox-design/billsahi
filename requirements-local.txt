@@ -1,0 +1,6 @@
+# BillSahi — everything, for running and developing on your own machine.
+-r requirements.txt
+uvicorn[standard]>=0.29
+pytest>=8.0
+reportlab>=4.0              # generates the sample LESCO bills
+# (OCR now lives in requirements.txt: rapidocr>=3 + onnxruntime — free on Vercel too)
