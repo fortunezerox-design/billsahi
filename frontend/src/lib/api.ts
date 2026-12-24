@@ -27,6 +27,15 @@ async function request<T>(path: string, init: RequestInit): Promise<T> {
   return body as T;
 }
 
+export function getHealth(): Promise<{ status: string; demo_mode: boolean }> {
+  return request("/health", { method: "GET" });
+}
+
+/** Demo mode: the backend picks the sample whose file name matches. */
+export function loadSample(name: string): Promise<ExtractResponse> {
+  return extractBill(new File(["sample"], `${name}.jpg`, { type: "image/jpeg" }));
+}
+
 export function extractBill(file: File): Promise<ExtractResponse> {
   const form = new FormData();
   form.append("file", file);

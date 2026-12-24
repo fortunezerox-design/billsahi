@@ -1,5 +1,7 @@
 {
   "_comment": "FAKE demo bill. Three consecutive average bills, big jump vs last year, snapshot unclear.",
+  "is_lesco_bill": true,
+  "document_type": "LESCO electricity bill",
   "reference_no": "00 33333 4444444 R",
   "consumer_name": "DEMO CONSUMER TWO",
   "address": "FLAT 2, SAMPLE ROAD, LAHORE",

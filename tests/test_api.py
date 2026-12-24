@@ -45,7 +45,18 @@ def test_demo_bills_audit_end_to_end(demo):
         bill = upload(path.stem + ".jpg").json()["bill"]
         r = client.post("/audit", json=bill)
         assert r.status_code == 200, path.name
-        assert any(x["status"] == "FLAG" for x in r.json()["results"]), path.name
+        has_flag = any(x["status"] == "FLAG" for x in r.json()["results"])
+        assert has_flag == (path.stem != "demo_clean"), path.name
+
+
+def test_demo_clean_every_check_ok(demo):
+    body = upload("demo_clean.jpg").json()
+    assert body["ok"] and body["needs_confirmation"] == []
+    audit = client.post("/audit", json=body["bill"]).json()
+    assert {x["rule_id"]: x["status"] for x in audit["results"]} == {
+        k: "OK" for k in ["V1", "V2", "R1", "R2", "R3", "R4", "R5", "R6", "R7"]
+    }
+    assert audit["overcharge"]["estimated_overcharge"] == 0
 
 
 def test_demo_long_period_flags_expected_rules(demo):
@@ -147,6 +158,32 @@ def test_live_unreadable_fields_marked_missing(live):
     result = extract_mod.extract_bill(b"x", "image/jpeg")
     assert result.ok and not result.complete
     assert result.missing_fields == ["snapshot_present", "units_billed"]
+
+
+def not_lesco_draft():
+    draft = demo_draft().model_copy(update={"is_lesco_bill": False, "document_type": "other bill"})
+    return draft
+
+
+def test_live_not_lesco_rejected_without_fields(live):
+    fake = live([ok_response(not_lesco_draft())])
+    result = extract_mod.extract_bill(b"x", "image/jpeg")
+    assert not result.ok and result.bill is None
+    assert result.error == extract_mod.NOT_LESCO_MESSAGE
+    assert fake.calls == 1  # a valid "not a bill" answer is not retried
+
+
+def test_extract_endpoint_not_lesco_returns_no_fields(live):
+    live([ok_response(not_lesco_draft())])
+    body = upload("screenshot.png", "image/png").json()
+    assert body == {"ok": False, "demo_mode": False, "error": extract_mod.NOT_LESCO_MESSAGE}
+
+
+def test_lesco_bill_does_not_leak_classification_fields(live):
+    live([ok_response(demo_draft())])
+    body = upload().json()
+    assert body["ok"]
+    assert "is_lesco_bill" not in body["bill"] and "document_type" not in body["bill"]
 
 
 def test_unsupported_mime_rejected(live):

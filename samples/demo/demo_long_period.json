@@ -1,5 +1,7 @@
 {
   "_comment": "FAKE demo bill. 35-day period pushes a protected consumer over 200 units; no meter snapshot.",
+  "is_lesco_bill": true,
+  "document_type": "LESCO electricity bill",
   "reference_no": "00 11111 2222222 U",
   "consumer_name": "DEMO CONSUMER ONE",
   "address": "HOUSE 1, DEMO STREET, LAHORE",

@@ -1,7 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import ConfirmStep from "@/components/ConfirmStep";
+import { Card, ErrorBox, Spinner } from "@/components/ui";
+import { getHealth } from "@/lib/api";
 import ResultStep from "@/components/ResultStep";
 import UploadStep, { type UploadDone } from "@/components/UploadStep";
 import type { AuditResponse, BillDraft } from "@/lib/types";
@@ -18,6 +20,17 @@ export default function Home() {
   const [upload, setUpload] = useState<UploadDone | null>(null);
   const [draft, setDraft] = useState<BillDraft | null>(null);
   const [audit, setAudit] = useState<AuditResponse | null>(null);
+  const [demoMode, setDemoMode] = useState<boolean | null>(null); // null = still checking
+  const [serverError, setServerError] = useState<string | null>(null);
+
+  useEffect(() => {
+    getHealth()
+      .then((h) => setDemoMode(h.demo_mode))
+      .catch((e: Error) => {
+        setDemoMode(false);
+        setServerError(e.message);
+      });
+  }, []);
 
   function restart() {
     if (upload?.meterPhotoUrl) URL.revokeObjectURL(upload.meterPhotoUrl);
@@ -52,8 +65,17 @@ export default function Home() {
           ))}
         </ol>
 
-        {step === "upload" && (
+        {serverError && step === "upload" && <ErrorBox message={serverError} onClose={() => setServerError(null)} />}
+
+        {step === "upload" && demoMode === null && (
+          <Card>
+            <p className="flex items-center gap-2 text-sm text-navy/70"><Spinner /> Connecting…</p>
+          </Card>
+        )}
+
+        {step === "upload" && demoMode !== null && (
           <UploadStep
+            demoMode={demoMode}
             onDone={(r) => {
               setUpload(r);
               setDraft(r.draft);

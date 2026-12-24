@@ -45,6 +45,7 @@ export default function ConfirmStep({
     const s = new Set(flagged.filter((k) => FIELDS.some((f) => f.key === k)));
     for (const f of FIELDS) if (f.required && draft[f.key] == null) s.add(f.key);
     confirmed.forEach((k) => s.delete(k));
+    if (draft.snapshot_present === false) s.delete("snapshot_reading"); // no photo, nothing to read
     return s;
   }, [flagged, draft, confirmed]);
 
@@ -58,7 +59,13 @@ export default function ConfirmStep({
     if (type === "number") value = raw === "" ? null : Number(raw);
     if (type === "yesno") value = raw === "" ? null : raw === "yes";
     if ((type === "text" || type === "month" || type === "date") && raw === "") value = null;
-    setDraft((d) => ({ ...d, [key]: value, field_confidence: { ...d.field_confidence, [key]: 1 } }));
+    setDraft((d) => ({
+      ...d,
+      [key]: value,
+      // No meter photo on the bill means there is no photo reading either.
+      ...(key === "snapshot_present" && value === false ? { snapshot_reading: null } : {}),
+      field_confidence: { ...d.field_confidence, [key]: 1 },
+    }));
     if (value != null) setConfirmed((c) => new Set(c).add(key));
   }
 
@@ -98,7 +105,7 @@ export default function ConfirmStep({
         </p>
 
         <div className="mt-4 space-y-3">
-          {FIELDS.map((f) => {
+          {FIELDS.filter((f) => !(f.key === "snapshot_reading" && draft.snapshot_present === false)).map((f) => {
             const highlight = needsCheck.has(f.key);
             const v = draft[f.key];
             const value = f.type === "yesno" ? (v == null ? "" : v ? "yes" : "no") : v == null ? "" : String(v);

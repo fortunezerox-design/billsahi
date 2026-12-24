@@ -2,7 +2,7 @@
 
 import { useRef, useState, type DragEvent, type FormEvent } from "react";
 import { Button, Card, ErrorBox } from "./ui";
-import { extractBill } from "@/lib/api";
+import { extractBill, loadSample } from "@/lib/api";
 import type { BillDraft, ExtractResponse } from "@/lib/types";
 
 const ACCEPT = "image/jpeg,image/png,image/webp,application/pdf";
@@ -22,7 +22,20 @@ export function emptyDraft(): BillDraft {
   };
 }
 
-export default function UploadStep({ onDone }: { onDone: (r: UploadDone) => void }) {
+const SAMPLES = [
+  { name: "demo_long_period", label: "Sample: long billing period" },
+  { name: "demo_average_billing", label: "Sample: repeated average billing" },
+  { name: "demo_clean", label: "Sample: clean bill" },
+];
+
+export default function UploadStep({
+  demoMode,
+  onDone,
+}: {
+  demoMode: boolean;
+  onDone: (r: UploadDone) => void;
+}) {
+  const [loadingSample, setLoadingSample] = useState<string | null>(null);
   const [bill, setBill] = useState<File | null>(null);
   const [meterPhotoUrl, setMeterPhotoUrl] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -53,22 +66,76 @@ export default function UploadStep({ onDone }: { onDone: (r: UploadDone) => void
     pick(e.dataTransfer.files?.[0]);
   }
 
+  function finish(res: ExtractResponse) {
+    if (!res.ok) {
+      setError(`${res.error} You can also use "Enter manually" below.`);
+      return;
+    }
+    onDone({
+      extract: res,
+      draft: { ...res.bill, user_meter_reading: res.bill.user_meter_reading ?? null },
+      meterPhotoUrl,
+    });
+  }
+
   async function submit() {
     if (!bill) return;
     setLoading(true);
     setError(null);
     try {
-      const res = await extractBill(bill);
-      if (!res.ok) {
-        setError(`${res.error} You can use "Enter manually" below.`);
-        return;
-      }
-      onDone({ extract: res, draft: { ...res.bill, user_meter_reading: null }, meterPhotoUrl });
+      finish(await extractBill(bill));
     } catch (e) {
       setError((e as Error).message);
     } finally {
       setLoading(false);
     }
+  }
+
+  async function sample(name: string) {
+    setLoadingSample(name);
+    setError(null);
+    try {
+      finish(await loadSample(name));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoadingSample(null);
+    }
+  }
+
+  const manualButton = (
+    <Button variant="ghost" className="mt-2 w-full" onClick={() => setManual((m) => !m)}>
+      {manual ? "Hide manual entry" : "Enter manually"}
+    </Button>
+  );
+
+  if (demoMode) {
+    return (
+      <div className="space-y-4">
+        <Card>
+          <div className="rounded-xl bg-amber-100 p-3 text-sm text-amber-900">
+            <b>Demo mode.</b> Pick a sample bill. Uploads are turned off, so no real bill is read.
+          </div>
+          <div className="mt-4 space-y-2">
+            {SAMPLES.map((s) => (
+              <Button
+                key={s.name}
+                variant="secondary"
+                className="w-full"
+                loading={loadingSample === s.name}
+                disabled={loadingSample !== null}
+                onClick={() => sample(s.name)}
+              >
+                {s.label}
+              </Button>
+            ))}
+          </div>
+          {error && <div className="mt-4"><ErrorBox message={error} onClose={() => setError(null)} /></div>}
+          {manualButton}
+        </Card>
+        {manual && <ManualForm onSubmit={(draft) => onDone({ extract: null, draft, meterPhotoUrl: null })} />}
+      </div>
+    );
   }
 
   return (
@@ -125,9 +192,7 @@ export default function UploadStep({ onDone }: { onDone: (r: UploadDone) => void
         <Button className="mt-4 w-full" disabled={!bill} loading={loading} onClick={submit}>
           {loading ? "Reading your bill…" : "Check my bill"}
         </Button>
-        <Button variant="ghost" className="mt-2 w-full" onClick={() => setManual((m) => !m)}>
-          {manual ? "Hide manual entry" : "Enter manually"}
-        </Button>
+        {manualButton}
       </Card>
 
       {manual && <ManualForm onSubmit={(draft) => onDone({ extract: null, draft, meterPhotoUrl })} />}

@@ -25,6 +25,10 @@ MODEL = "claude-haiku-5-5"
 DEMO_DIR = Path(__file__).resolve().parents[2] / "samples" / "demo"
 SUPPORTED_MIME = {"image/jpeg", "image/png", "image/webp", "image/gif", "application/pdf"}
 MANUAL_ENTRY_MESSAGE = "We couldn't read this bill automatically. Please enter the details manually."
+NOT_LESCO_MESSAGE = ("This doesn't look like a LESCO electricity bill. "
+                     "Please upload a clear photo or PDF of your LESCO bill.")
+# Classification fields: used to accept/reject the upload, never returned as bill data.
+DOCUMENT_FIELDS = {"is_lesco_bill", "document_type"}
 # Values a bill may legitimately lack; every other null means "could not read".
 OPTIONAL_FIELDS = {"snapshot_reading", "history"}
 
@@ -55,6 +59,9 @@ class FieldConfidence(BaseModel):
 
 
 class ExtractedBill(BaseModel):
+    # Decided first: is this a LESCO electricity bill at all?
+    is_lesco_bill: bool = Field(description="True only if the document is clearly a LESCO electricity bill")
+    document_type: str = Field(description='Short label, e.g. "LESCO electricity bill", "screenshot", "other bill"')
     reference_no: str | None
     consumer_name: str | None
     address: str | None
@@ -76,6 +83,10 @@ SYSTEM_PROMPT = """You transcribe Pakistani LESCO electricity bills into JSON.
 
 Rules:
 - Return ONLY JSON matching the schema. No prose.
+- First decide what the document is. Set is_lesco_bill to true ONLY if it is clearly a
+  LESCO (Lahore Electric Supply Company) electricity bill. Set document_type to a short
+  label such as "LESCO electricity bill", "screenshot", "other bill" or "other".
+  If is_lesco_bill is false, set every other field to null.
 - Copy values exactly as printed. Do not calculate, correct, or judge anything.
 - Use null for any field you cannot read clearly. Never guess.
 - For every field give a confidence from 0 to 1 in field_confidence: how sure you are
@@ -100,8 +111,12 @@ def is_demo_mode() -> bool:
     return os.getenv("DEMO_MODE", "false").strip().lower() in {"1", "true", "yes"}
 
 
-def _to_result(draft: ExtractedBill, demo: bool) -> ExtractionResult:
-    data = draft.model_dump()
+def _to_result(draft: ExtractedBill, demo: bool, extra: dict | None = None) -> ExtractionResult:
+    if not draft.is_lesco_bill:
+        # Return no extracted fields at all for a non-LESCO document.
+        return ExtractionResult(ok=False, demo_mode=demo, error=NOT_LESCO_MESSAGE)
+    data = draft.model_dump(exclude=DOCUMENT_FIELDS)
+    data.update(extra or {})
     data["field_confidence"] = draft.field_confidence.model_dump()
     candidate = {k: v for k, v in data.items() if not (k in OPTIONAL_FIELDS and v is None)}
     try:
@@ -118,8 +133,11 @@ def _demo_extract(filename: str | None) -> ExtractionResult:
         return ExtractionResult(ok=False, demo_mode=True, error="No demo bills found in samples/demo/.")
     stem = Path(filename).stem.lower() if filename else ""
     chosen = next((f for f in files if f.stem.lower() == stem), files[0])
-    draft = ExtractedBill.model_validate(json.loads(chosen.read_text(encoding="utf-8")))
-    return _to_result(draft, demo=True)
+    raw = json.loads(chosen.read_text(encoding="utf-8"))
+    draft = ExtractedBill.model_validate(raw)
+    # Demo files may pre-fill the user's own meter reading so the R6 check can run.
+    extra = {"user_meter_reading": raw["user_meter_reading"]} if "user_meter_reading" in raw else None
+    return _to_result(draft, demo=True, extra=extra)
 
 
 def _content_block(file_bytes: bytes, mime: str) -> dict:
