@@ -149,7 +149,7 @@ function countUp(el, target) {
   }
   const dur = 850, start = performance.now();
   function tick(now) {
-    const p = Math.min(1, (now - start) / dur);
+    const p = Math.max(0, Math.min(1, (now - start) / dur));
     const eased = 1 - Math.pow(1 - p, 3);
     el.textContent = rs(Math.round(target * eased));
     if (p < 1) requestAnimationFrame(tick);

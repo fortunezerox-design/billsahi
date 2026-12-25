@@ -315,7 +315,7 @@ class BillTextParser:
         name line as the "address", so this block reader runs when they miss.
 
         OCR of the newer LESCO layout merges every identity column onto one
-        line — "ABRAR HUSSAIN S/O IMTIAZ HUSSAIN BADIAN ROAD | DOMESTIC |
+        line — "TEST PERSON S/O SAMPLE PERSON MODEL TOWN | DOMESTIC |
         A-1B(03)T | 16SEP26 ..." — so segments belonging to other columns
         (tariff category, tariff code, dates) are dropped, and what remains is
         split at "S/O": "person S/O father-name" plus a two-token tail is the
@@ -408,7 +408,7 @@ class BillTextParser:
                         break
 
             # Wrapped lines: the father's second name often opens the next OCR
-            # line ("…S/O IMTIAZ" / "HUSSAIN, 161-D …"), and the city tail of the
+            # line ("…S/O SAMPLE" / "PERSON, 10-A …"), and the city tail of the
             # address sits alone on the line after ("LAHORE"). Complete both.
             if name and address:
                 _toks = name.upper().split()
