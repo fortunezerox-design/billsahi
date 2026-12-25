@@ -28,8 +28,8 @@ const STRINGS = {
     'reference.sub': 'A LESCO reference number has 14 digits and may end in U for urban or R for rural. This checks the format only; it does not guess a subdivision from disputed digit groups.',
     'reference.button': 'Check reference number',
     'reference.missing': 'Type or paste the reference number first, then check it.',
-    'samples.title': 'No bill to hand? Try a real example',
-    'samples.sub': 'Each one reproduces a pattern NEPRA itself has documented.',
+    'samples.title': 'No bill to hand? Try a made-up example',
+    'samples.sub': 'These bills are made up. No real household or bill is shown.',
     'manual.title': 'Or type six numbers from the bill',
     'manual.sub': 'Works with no photo and no internet reader — every rule still runs.',
     'manual.cta': 'Enter the fields',
@@ -77,8 +77,8 @@ const STRINGS = {
     'reference.sub': 'لیسکو ریفرنس نمبر کے 14 ہندسے ہوتے ہیں اور آخر میں U (شہری) یا R (دیہی) آ سکتا ہے۔ یہ صرف شکل جانچتا ہے؛ متنازع ہندسوں گروپوں سے سب ڈویژن کا اندازہ نہیں لگاتا۔',
     'reference.button': 'ریفرنس نمبر جانچیں',
     'reference.missing': 'پہلے ریفرنس نمبر درج یا پیسٹ کریں، پھر جانچیں۔',
-    'samples.title': 'بل پاس نہیں؟ ایک حقیقی مثال آزمائیں',
-    'samples.sub': 'ہر مثال اسی طرح کی ہے جیسی نیپرا خود ریکارڈ کر چکا ہے۔',
+    'samples.title': 'بل پاس نہیں؟ ایک فرضی مثال آزمائیں',
+    'samples.sub': 'یہ بل فرضی ہیں۔ کسی حقیقی گھرانے یا بل کو نہیں دکھایا گیا۔',
     'manual.title': 'یا بل سے چھ عدد خود درج کریں',
     'manual.sub': 'بغیر تصویر کے بھی کام کرتا ہے — ہر اصول پھر بھی چلتا ہے۔',
     'manual.cta': 'خود درج کریں',
@@ -103,7 +103,7 @@ const STRINGS = {
     'complaint.emailNote': 'Gmail کھلے گا جس میں متعلقہ محکمے کا ای میل ایڈریس، موضوع اور شکایت پہلے سے لکھی ہوگی۔ بھیجنے سے پہلے ضرور دیکھ لیں — اور چاہیں تو Gmail میں بل کی تصویر منسلک کر دیں۔',
     'complaint.disclaimer': 'بل ساہی کسی نامزد اصول کی ممکنہ خلاف ورزی دکھاتا ہے۔ یہ فراڈ کا الزام نہیں اور قانونی مشورہ نہیں۔ شکایت بھیجنے یا نہ بھیجنے کا فیصلہ مکمل طور پر آپ کا ہے۔',
     'common.back': 'واپس',
-    'footer.built': 'ہیکس ۲۰۲۶ · اسپاڈیز، لمز · دی مکی ماؤس کلب ہاؤس کی جانب سے۔ بل میموری میں پروسیس ہوتے ہیں، کبھی محفوظ نہیں ہوتے۔',
+    'footer.built': 'ہیکس 2026 · اسپاڈیز، لمز · دی مکی ماؤس کلب ہاؤس کی جانب سے۔ بل میموری میں پروسیس ہوتے ہیں، کبھی محفوظ نہیں ہوتے۔',
   }
 };
 
@@ -112,6 +112,7 @@ const state = {
   lang: 'en', fields: {}, confidence: {}, source: null, sourceDetail: '',
   report: null, complaint: null, addressee: 'lesco', clang: 'ur', about: null, emailDocs: { lesco: null, nepra: null },
   warnings: [], earlierFiles: [], historySummary: null,
+  confirmedFields: new Set(), meterPhotoAdded: false, earlierBillsAdded: false,
 };
 
 /* ─────────────────────────── helpers ─────────────────────────── */
@@ -130,6 +131,16 @@ function rs2(v) {
   if (v === null || v === undefined || isNaN(v)) return '—';
   return 'Rs ' + Number(v).toLocaleString('en-PK', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
+
+/** Units and readings are always shown as whole numbers. */
+function units(v) { return v === null || v === undefined || isNaN(v) ? '—' : String(Math.round(Number(v))); }
+/** '2026-11-12' -> '12 Nov 2026' */
+function fmtDate(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ''));
+  if (!m) return String(iso || '');
+  return Number(m[3]) + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(m[2]) - 1] + ' ' + m[1];
+}
+const CATEGORY_UR = { Lifeline: 'لائف لائن', Protected: 'محفوظ', 'Un-protected': 'غیر محفوظ', 'Not stated on the bill': 'کیٹیگری درج نہیں' };
 
 /** Counts a rupee figure up from zero — small, cheap, and it makes the number land. */
 function countUp(el, target) {
@@ -212,12 +223,13 @@ const EXTRA_FIELDS = [
   { name: 'billing_type', label: 'Reading type', ur: 'ریڈنگ کی قسم', type: 'select',
     options: [['', 'Not sure'], ['actual', 'Actual reading'], ['estimated', 'Estimated / average'], ['defective_average', 'Defective meter average']] },
 ];
+const LAST_YEAR = 'previous_year_same_month_units';   // sits in the closed “More fields” panel, so it needs its own confirmation
 const BOOL_FIELDS = new Set([]);  // no boolean form fields at present; kept for the collect/render helpers
 
 function renderField(f) {
   const wrap = document.createElement('div');
   wrap.className = 'field';
-  const conf = state.confidence[f.name];
+  const conf = state.confirmedFields.has(f.name) ? 1 : state.confidence[f.name];
   if (conf !== undefined && conf < 0.75) wrap.classList.add('is-low');
 
   const id = 'f_' + f.name;
@@ -246,20 +258,32 @@ function renderField(f) {
     if (f.type === 'number') { input.inputMode = 'decimal'; input.step = 'any'; }
   }
   input.id = id; input.name = f.name;
-  input.addEventListener('change', () => {
+  const confirmField = () => {
+    state.confirmedFields.add(f.name);
     wrap.classList.remove('is-low');
     const c = wrap.querySelector('.conf');
-    if (c) { c.className = 'conf conf-high'; c.textContent = 'confirmed by you'; }
-  });
+    if (c) { c.className = 'conf conf-high'; c.textContent = bi('confirmed by you', 'آپ نے تصدیق کی'); }
+    const b = wrap.querySelector('.confirm-value');
+    if (b) b.remove();
+  };
+  input.addEventListener('change', confirmField);
   wrap.appendChild(input);
 
   if (conf !== undefined) {
     const c = document.createElement('span');
     const level = conf >= 0.85 ? 'high' : conf >= 0.6 ? 'medium' : 'low';
     c.className = 'conf conf-' + level;
-    c.textContent = level === 'high' ? 'read clearly' :
-      level === 'medium' ? 'please check this value' : 'unclear — please correct it';
+    c.textContent = state.confirmedFields.has(f.name) ? bi('confirmed by you', 'آپ نے تصدیق کی') :
+      level === 'high' ? bi('read clearly', 'واضح پڑھا گیا') :
+      level === 'medium' ? bi('please check this value', 'یہ عدد جانچ لیں') : bi('unclear — please correct it', 'غیر واضح — درست کریں');
     wrap.appendChild(c);
+    if (f.name === LAST_YEAR && conf < 0.75) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'btn btn-secondary confirm-value';
+      b.textContent = bi('This is correct', 'یہ درست ہے');
+      b.addEventListener('click', confirmField);
+      wrap.appendChild(b);
+    }
   }
   return wrap;
 }
@@ -267,11 +291,14 @@ function renderField(f) {
 function clearOptionalBillTools() {
   state.earlierFiles = [];
   state.historySummary = null;
+  state.confirmedFields = new Set();
+  state.meterPhotoAdded = false;
+  state.earlierBillsAdded = false;
   const chosen = $('#earlierChosen');
   if (chosen) chosen.textContent = t('history.none');
   const input = $('#earlierBills');
   if (input) input.value = '';
-  ['historyResult', 'referenceResult'].forEach((id) => {
+  ['historyResult', 'referenceResult', 'meterResult'].forEach((id) => {
     const el = document.getElementById(id);
     if (el) { el.hidden = true; el.textContent = ''; }
   });
@@ -283,29 +310,35 @@ function renderForms() {
   const adv = $('#advancedForm'); adv.innerHTML = '';
   EXTRA_FIELDS.forEach((f) => adv.appendChild(renderField(f)));
 
-  const renderedFields = new Set(MAIN_FIELDS.concat(EXTRA_FIELDS).map((f) => f.name));
-  const low = Object.entries(state.confidence).filter(([k, v]) => v < 0.75 && renderedFields.has(k)).map(([k]) => k);
+  const low = MAIN_FIELDS.concat(EXTRA_FIELDS)
+    .filter((f) => state.confidence[f.name] < 0.75 && !state.confirmedFields.has(f.name))
+    .map((f) => bi(f.label, f.ur));
+  if (state.confidence[LAST_YEAR] < 0.75 && !state.confirmedFields.has(LAST_YEAR)) $('.advanced').open = true;
   const warn = $('#confirmWarning');
   const messages = (state.warnings || []).slice();
   if (low.length) {
-    messages.push(`${low.length} field(s) were not read clearly (${low.join(', ')}). Please correct them below — no verdict is shown on a field BillSahi is unsure about.`);
+    messages.push(bi('Not read clearly: ' + low.join(', ') + '. Please check these below before continuing.',
+      'واضح نہیں پڑھا گیا: ' + low.join('، ') + '۔ آگے بڑھنے سے پہلے نیچے جانچ لیں۔'));
   }
   if (messages.length) {
     warn.hidden = false; warn.className = 'notice notice-warn';
     warn.textContent = messages.join(' ');
   } else { warn.hidden = true; }
 
+  const aiTried = (state.warnings || []).some((w) => /AI reader could not be reached/.test(w));
+  const onServer = aiTried
+    ? bi('Read on BillSahi\'s server. Your photo is not saved.', 'بل ساہی کے سرور پر پڑھا گیا۔ آپ کی تصویر محفوظ نہیں کی جاتی۔')
+    : bi('Read on BillSahi\'s server without outside AI. Your photo is not saved.', 'بیرونی اے آئی کے بغیر بل ساہی کے سرور پر پڑھا گیا۔ آپ کی تصویر محفوظ نہیں کی جاتی۔');
+  const check = bi(' Please check each value.', ' ہر عدد جانچ لیں۔');
   const srcMap = {
-    claude: 'Read by the AI reader. Every value below was transcribed from your bill — check them before continuing.',
-    ocr_image: 'Read on this device by local OCR (no internet AI used). Photos are harder to read than documents, so please check each value.',
-    pdf_text: 'Read directly from the text of your PDF bill.',
-    pdf_ocr: 'This PDF is a scanned image, so its printed pages were read with OCR. Please check each value.',
-    manual: 'Nothing was read automatically. Type the values printed on your bill — every rule still runs.',
-    sample: 'This is one of the built-in example bills.',
+    claude: bi('Read by the AI reader.', 'اے آئی نے پڑھا۔') + check,
+    ocr_image: onServer + check,
+    pdf_text: bi('Read directly from the text of your PDF bill.', 'آپ کے پی ڈی ایف بل کے متن سے براہِ راست پڑھا گیا۔') + check,
+    pdf_ocr: onServer + check,
+    manual: bi('Type the values printed on your bill. Every rule still runs.', 'اپنے بل پر درج اعداد لکھیں۔ ہر اصول پھر بھی چلتا ہے۔'),
+    sample: bi('This is a made-up example bill.', 'یہ ایک فرضی مثال ہے۔'),
   };
-  let note = srcMap[state.source] || '';
-  if (state.sourceDetail) note += '  (' + state.sourceDetail + ')';
-  $('#readerNote').textContent = note;
+  $('#readerNote').textContent = srcMap[state.source] || '';
 }
 
 function collectFields() {
@@ -321,6 +354,15 @@ function collectFields() {
   });
   out.utility = 'LESCO';
   return out;
+}
+
+/** What the rules need to know about how sure we are of each value. */
+function auditPayload(fields) {
+  const unsure = state.confidence[LAST_YEAR] < 0.75 && !state.confirmedFields.has(LAST_YEAR);
+  return {
+    fields, confidence: { values: state.confidence },
+    confirmed: Object.keys(fields).filter((k) => !(k === LAST_YEAR && unsure)),
+  };
 }
 
 /* ─────────────────────────── upload & extract ─────────────────────────── */
@@ -352,8 +394,7 @@ function uploadError(message, file) {
   const box = $('#uploadError');
   if (!box) { toast(message); return; }
   const details = file
-    ? ' [file: ' + (file.name || 'unnamed') + ', ' + (file.type || 'unknown type') + ', ' +
-      (file.size / 1024).toFixed(0) + ' KB]'
+    ? ' (' + (file.name || 'unnamed file') + ', ' + (file.size / 1048576).toFixed(1) + ' MB)'
     : '';
   box.hidden = false;
   box.innerHTML = '<strong>' + esc(message) + '</strong><span class="err-detail">' + esc(details) + '</span>' +
@@ -403,7 +444,7 @@ async function handleFile(file) {
     const msg = (err && err.message) || '';
     uploadError(
       /failed to fetch|networkerror|load failed/i.test(msg)
-        ? 'The app could not reach its own server, so the file was never sent. This is usually a deployment problem, not a problem with your phone — open /api/health on this site to check.'
+        ? 'BillSahi could not be reached, so your file was not sent. Check your connection and try again.'
         : (msg.length && msg.length < 220 ? msg : 'Could not read that file.'),
       file);
     return;
@@ -420,24 +461,24 @@ async function checkBackend() {
     const h = await api('/api/health');
     let text, cls;
     if (h.claude_enabled) {
-      text = '🟢 Ready — AI reader active (' + (h.claude_model || 'Claude') + '). Photos and PDFs can both be read.';
+      text = bi('🟢 Ready. The AI reader is on. Photos and PDFs can both be read.', '🟢 تیار ہے۔ اے آئی ریڈر چل رہا ہے۔ تصاویر اور پی ڈی ایف دونوں پڑھے جا سکتے ہیں۔');
       cls = 'ok';
     } else if (h.ocr_enabled) {
-      text = '🟢 Ready — reading bills on this device. Photos and PDFs can both be read.';
+      text = bi('🟢 Ready. Bills are read on BillSahi\'s server without outside AI. Your photo is not saved.', '🟢 تیار ہے۔ بل بیرونی اے آئی کے بغیر بل ساہی کے سرور پر پڑھے جاتے ہیں۔ آپ کی تصویر محفوظ نہیں کی جاتی۔');
       cls = 'ok';
     } else {
-      text = '🟡 Text PDFs and typing the fields work here. Photos and scanned PDFs need the AI reader — set ANTHROPIC_API_KEY on this deployment (see VERCEL.md).';
+      text = bi('🟡 Photos cannot be read right now. Use the original PDF, or type the numbers from your bill.', '🟡 اس وقت تصاویر نہیں پڑھی جا سکتیں۔ اصل پی ڈی ایف استعمال کریں یا بل کے اعداد خود لکھیں۔');
       cls = 'warn';
     }
     if (h.tariff_stale) {
-      text += ' ⚠ ' + (h.tariff_stale_note || 'The tariff configuration in use has expired; rupee figures may be out of date.');
+      text += ' ⚠ ' + TARIFF_EXPIRED();
       cls = 'warn';
     }
     el.className = 'backend-status ' + cls;
-    el.textContent = text + '  · engine ' + h.engine_version;
+    el.textContent = text;
   } catch (err) {
     el.className = 'backend-status bad';
-    el.textContent = '🔴 Cannot reach the server, so uploads will not work. Open /api/health on this site — if that page is missing, the backend did not deploy.';
+    el.textContent = bi('🔴 BillSahi cannot be reached right now, so uploads will not work. Check your connection and reload the page.', '🔴 اس وقت بل ساہی سے رابطہ نہیں ہو رہا۔ اپنا انٹرنیٹ دیکھیں اور صفحہ دوبارہ کھولیں۔');
   }
 }
 
@@ -474,6 +515,7 @@ function useSample(s) {
 
 
 function bi(en, ur) { return state.lang === 'ur' ? ur : en; }
+function TARIFF_EXPIRED() { return bi('The tariff rates in use have expired, so rupee figures may be out of date.', 'استعمال ہونے والے نرخوں کی مدت ختم ہو چکی ہے، اس لیے رقوم پرانی ہو سکتی ہیں۔'); }
 
 async function checkReferenceNumber() {
   const box = $('#referenceResult');
@@ -531,6 +573,7 @@ async function readEarlierBills() {
   busy(true, bi('Reading earlier bills…', 'پچھلے بل پڑھے جا رہے ہیں…'));
   const notes = [];
   const fileLines = [];
+  const hadLastYear = state.fields[LAST_YEAR] !== undefined && state.fields[LAST_YEAR] !== null;
   let counted = 0;
   let privacy = '';
   try {
@@ -558,7 +601,7 @@ async function readEarlierBills() {
             fileLines.push((f.file || original.name || 'Bill') + ': ' +
               (f.read ? bi('read', 'پڑھا گیا') : bi('could not be read', 'پڑھا نہیں جا سکا')) +
               (f.billing_month ? ' — ' + f.billing_month : '') +
-              (f.units !== null && f.units !== undefined ? ' — ' + f.units + ' ' + bi('units', 'یونٹس') : '') +
+              (f.units !== null && f.units !== undefined ? ' — ' + units(f.units) + ' ' + bi('units', 'یونٹس') : '') +
               (f.reason ? ' (' + f.reason + ')' : ''));
           });
         } else {
@@ -568,6 +611,9 @@ async function readEarlierBills() {
         fileLines.push((original.name || 'Bill') + ': ' + bi('could not be read', 'پڑھا نہیں جا سکا') + ' (' + err.message + ')');
       }
     }
+    if (counted) state.earlierBillsAdded = true;
+    // read off another photo, so the household confirms it before it is compared
+    if (!hadLastYear && state.fields[LAST_YEAR] !== undefined && state.fields[LAST_YEAR] !== null) state.confidence[LAST_YEAR] = 0.6;
     state.historySummary = { bills_counted: counted, notes: notes, files: fileLines };
     renderForms();
     if (box) {
@@ -596,7 +642,7 @@ async function runAudit() {
   try {
     const report = await api('/api/audit', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ fields, confidence: { values: state.confidence }, confirmed: Object.keys(fields) }),
+      body: JSON.stringify(auditPayload(fields)),
     });
     state.report = report;
     renderVerdict();
@@ -612,7 +658,7 @@ function renderVerdict() {
   const card = $('#verdictCard');
   let cls, badge;
   if (r.verdict === 'violation_found') {
-    cls = 'verdict-bad'; badge = state.lang === 'ur' ? 'خلاف ورزی پائی گئی' : 'Possible violation';
+    cls = 'verdict-bad'; badge = state.lang === 'ur' ? 'ممکنہ خلاف ورزی' : 'Possible violation';
   } else if (r.verdict === 'needs_more_data') {
     cls = 'verdict-warn'; badge = state.lang === 'ur' ? 'مزید معلومات درکار' : 'More detail needed';
   } else {
@@ -622,9 +668,9 @@ function renderVerdict() {
   const chips = [];
   if (r.bill.reference_masked) chips.push('Ref ' + r.bill.reference_masked);
   if (r.bill.billing_month) chips.push(r.bill.billing_month);
-  if (r.bill.units_billed !== null && r.bill.units_billed !== undefined) chips.push(r.bill.units_billed + ' units');
-  if (r.bill.billing_days) chips.push(r.bill.billing_days + ' days between readings');
-  if (r.bill.category_applied) chips.push(r.bill.category_applied);
+  if (r.bill.units_billed !== null && r.bill.units_billed !== undefined) chips.push(units(r.bill.units_billed) + bi(' units', ' یونٹس'));
+  if (r.bill.billing_days) chips.push(r.bill.billing_days + bi(' days between readings', ' دن ریڈنگز کے درمیان'));
+  if (r.bill.category_applied) chips.push(bi(r.bill.category_applied, CATEGORY_UR[r.bill.category_applied] || r.bill.category_applied));
 
   card.className = 'verdict-card ' + cls;
   card.innerHTML =
@@ -640,12 +686,14 @@ function renderVerdict() {
   let html = '<div class="money">';
   if (o.total_pkr > 0) {
     html += '<div class="money-amount" id="moneyBig">Rs 0</div>';
-    html += '<div class="money-label">' + (state.lang === 'ur'
-      ? 'اندازاً زیادہ وصولی — اس ماہ کے لیے' : 'Estimated overcharge for this billing month') +
-      ' <span class="flag flag-src">estimate · ' + esc(o.confidence) + ' confidence</span></div>';
+    html += '<div class="money-label">' + bi('Possible overcharge on this bill', 'اس بل پر ممکنہ زیادہ وصولی') +
+      ' <span class="flag flag-src">' + bi('estimate', 'تخمینہ') + '</span></div>';
   } else {
-    const zeroLabel = r.verdict === 'violation_found'
-      ? (state.lang === 'ur' ? 'اصول کی خلاف ورزی موجود ہے، مگر رقم نکالی نہیں جا سکی'
+    const zeroLabel = o.next_bill_pkr > 0
+      ? bi('No overcharge is claimed. The extra-day units below belong on the next bill.',
+           'زیادہ وصولی کا کوئی دعویٰ نہیں۔ نیچے دیے گئے اضافی دنوں کے یونٹس اگلے بل میں آنے چاہئیں۔')
+      : r.verdict === 'violation_found'
+      ? (state.lang === 'ur' ? 'اصول کی ممکنہ خلاف ورزی موجود ہے، مگر رقم نکالی نہیں جا سکی'
                               : 'A rule appears to have been broken, but the amount cannot be worked out from what was legible')
       : r.verdict === 'needs_more_data'
         ? (state.lang === 'ur' ? 'اس بل سے رقم نکالنے کے لیے کافی معلومات نہیں پڑھی جا سکیں — نیچے ہر اصول کی تفصیل دیکھیں'
@@ -653,20 +701,29 @@ function renderVerdict() {
         : (state.lang === 'ur' ? 'کوئی اضافی وصولی نہیں پائی گئی' : 'No excess charging found');
     html += '<div class="money-amount zero">Rs 0</div>';
     html += '<div class="money-label">' + zeroLabel + '</div>';
-    if (o.corrected_total) {
+    if (o.corrected_total && !(o.next_bill_pkr > 0)) {
       html += '<div class="muted" style="margin-top:6px">' + esc(state.lang === 'ur'
         ? 'درست نرخوں سے اس مہینے کا بل تقریباً ' + rs2(o.corrected_total) + ' ہے — تفصیل نیچے "یہ رقم کیسے نکالی گئی؟" میں دیکھیں۔'
         : 'Rebuilt at the correct rates this month would be about ' + rs2(o.corrected_total) + ' — see the line-by-line bill under "How was this worked out?" below.') + '</div>';
     }
   }
 
+  /* extra-day units: shown on their own, never added to the overcharge */
+  if (o.next_bill_pkr > 0) {
+    html += '<div class="next-bill"><div class="money-row"><span><b>' +
+      bi('Extra-day units that belong on the next bill', 'اضافی دنوں کے یونٹس جو اگلے بل میں آنے چاہئیں') + '</b><span class="note">' +
+      bi(units(o.next_bill_units) + ' units, charged on this bill. Not counted as overcharge.',
+         units(o.next_bill_units) + ' یونٹس، جو اس بل میں لگائے گئے۔ یہ زیادہ وصولی میں شمار نہیں۔') +
+      '</span></span><span class="amt">' + esc(rs(o.next_bill_pkr)) + '</span></div></div>';
+  }
+
   /* visual comparison: what was charged, against what the rules allow */
   if (o.printed_total && o.corrected_total) {
     const max = Math.max(o.printed_total, o.corrected_total);
     html += '<div class="compare">' +
-      '<div class="compare-row"><div class="compare-top"><span>Charged this month</span><b>' + esc(rs2(o.printed_total)) + '</b></div>' +
+      '<div class="compare-row"><div class="compare-top"><span>' + bi('Charged this month', 'اس ماہ وصول کی گئی رقم') + '</span><b>' + esc(rs2(o.printed_total)) + '</b></div>' +
         '<div class="bar bar-charged"><i data-w="' + (100 * o.printed_total / max) + '"></i></div></div>' +
-      '<div class="compare-row"><div class="compare-top"><span>' + (o.total_pkr > 0 ? 'What the rules allow' : 'BillSahi rebuild from tariff rates') + '</span><b>' + esc(rs2(o.corrected_total)) + '</b></div>' +
+      '<div class="compare-row"><div class="compare-top"><span>' + (r.verdict === 'violation_found' ? bi('What the rules allow this month', 'اصولوں کے مطابق اس ماہ کا بل') : bi('BillSahi rebuild from tariff rates', 'ٹیرف نرخوں سے بل ساہی کا حساب')) + '</span><b>' + esc(rs2(o.corrected_total)) + '</b></div>' +
         '<div class="bar bar-correct"><i data-w="' + (100 * o.corrected_total / max) + '"></i></div></div>' +
       '</div>';
   }
@@ -674,11 +731,11 @@ function renderVerdict() {
   if (o.steps && o.steps.length) {
     html += '<div class="money-steps">';
     o.steps.forEach((s) => {
-      html += '<div class="money-row"><span>' + esc(s.label) +
-        (s.note ? '<span class="note">' + esc(s.note) + '</span>' : '') +
+      html += '<div class="money-row"><span>' + esc(bi(s.label, s.label_ur || s.label)) +
+        (s.note && state.lang !== 'ur' ? '<span class="note">' + esc(s.note) + '</span>' : '') +
         '</span><span class="amt">' + esc(rs2(s.amount)) + '</span></div>';
     });
-    html += '<div class="money-row total"><span>Estimated overcharge</span><span class="amt">' + esc(rs2(o.total_pkr)) + '</span></div>';
+    html += '<div class="money-row total"><span>' + bi('Possible overcharge', 'ممکنہ زیادہ وصولی') + '</span><span class="amt">' + esc(rs2(o.total_pkr)) + '</span></div>';
     html += '</div>';
   }
 
@@ -686,7 +743,7 @@ function renderVerdict() {
   html += '<p class="muted" style="margin-top:10px">' + esc(o.basis) + '</p>';
   if (o.corrected_breakdown) {
     html += '<div class="money-steps"><strong>' + esc(o.corrected_breakdown.label) + ' — ' + esc(rs2(o.corrected_breakdown.total)) + '</strong>';
-    html += '<div class="muted">' + esc(o.corrected_breakdown.units + ' units · ' + o.corrected_breakdown.category + ' rates') + '</div>';
+    html += '<div class="muted">' + esc(units(o.corrected_breakdown.units) + ' units · ' + (({ lifeline: 'Lifeline', protected: 'Protected', unprotected: 'Un-protected' })[o.corrected_breakdown.category] || '') + ' rates') + '</div>';
     o.corrected_breakdown.lines.forEach((l) => {
       html += '<div class="money-row"><span>' + esc(l.label) + (l.note ? '<span class="note">' + esc(l.note) + '</span>' : '') +
         '</span><span class="amt">' + esc(rs2(l.amount)) + '</span></div>';
@@ -713,9 +770,12 @@ function renderVerdict() {
 function renderCheck(c) {
   const el = document.createElement('article');
   el.className = 'check ' + c.status;
-  const amount = c.overcharge_pkr > 0 ? '<span class="check-amount">' + esc(rs(c.overcharge_pkr)) + '</span>' : '';
+  const nextBill = c.id === 'billing_period';     // extra-day units are not overcharge
+  const amount = c.overcharge_pkr > 0 ? '<span class="check-amount' + (nextBill ? ' is-next' : '') + '">' + esc(rs(c.overcharge_pkr)) +
+    (nextBill ? ' · ' + bi('next bill', 'اگلا بل') : '') + '</span>' : '';
+  const sources = { bill: bi('from the bill', 'بل سے'), calculation: bi('worked out', 'حساب سے'), tariff: bi('from the rules', 'اصولوں سے'), user: bi('from you', 'آپ سے') };
   el.innerHTML =
-    '<div class="check-head" role="button" tabindex="0">' +
+    '<div class="check-head" role="button" tabindex="0" aria-expanded="false">' +
       '<span class="check-icon" aria-hidden="true">' + (STATUS_ICON[c.status] || '•') + '</span>' +
       '<span class="check-main">' +
         '<p class="check-title">' + esc(state.lang === 'ur' ? c.title_ur : c.title) + '</p>' +
@@ -726,10 +786,10 @@ function renderCheck(c) {
     '</div>' +
     '<div class="check-body">' +
       '<div class="rule-cite"><span class="clause">' + esc(c.rule.clause) + '</span>' +
-        '<span class="muted" style="margin:0">' + esc(c.rule.source) + '</span>' + esc(c.rule.text) + '</div>' +
+        ' <span class="rule-source">' + esc(c.rule.source) + '</span> <span class="rule-text">' + esc(c.rule.text) + '</span></div>' +
       (c.evidence && c.evidence.length ? '<ul class="ev-list">' + c.evidence.map((e) =>
         '<li>' + esc(e.label) + (e.value ? ': <strong>' + esc(e.value) + '</strong>' : '') +
-        ' <span class="ev-src">' + esc(e.source) + '</span></li>').join('') + '</ul>' : '') +
+        ' <span class="ev-src">' + esc(sources[e.source] || '') + '</span></li>').join('') + '</ul>' : '') +
       (c.overcharge_basis ? '<p class="muted"><strong>Amount:</strong> ' + esc(c.overcharge_basis) + '</p>' : '') +
       (c.remedy ? '<div class="remedy"><strong>' + (state.lang === 'ur' ? 'کیا مطالبہ کریں: ' : 'What to ask for: ') + '</strong>' +
         esc(state.lang === 'ur' ? c.remedy_ur : c.remedy) +
@@ -737,10 +797,9 @@ function renderCheck(c) {
       '<p class="muted" style="margin-top:10px">Confidence in this check: ' + esc(c.confidence) + '</p>' +
     '</div>';
   const head = el.querySelector('.check-head');
-  const toggle = () => el.classList.toggle('is-open');
+  const toggle = () => head.setAttribute('aria-expanded', String(el.classList.toggle('is-open')));
   head.addEventListener('click', toggle);
   head.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
-  if (c.status === 'fail') el.classList.add('is-open');
   return el;
 }
 
@@ -754,7 +813,9 @@ async function buildComplaint() {
     pre.textContent = state.lang === 'ur' ? 'شکایت تیار کی جا رہی ہے…' : 'Writing your complaint…';
   }
   const payload = JSON.stringify({
-    fields: state.fields,
+    ...auditPayload(state.fields),
+    meter_photo_supplied: state.meterPhotoAdded,
+    earlier_bills_supplied: state.earlierBillsAdded,
     include_personal_details: $('#includeDetails').checked,
     addressee: state.addressee,
     complainant_name: state.fields.consumer_name || null,
@@ -869,7 +930,7 @@ function renderTariffTable(tc) {
   });
   tbody.innerHTML = html;
   const meta = $('#tariffMeta');
-  if (meta) meta.textContent = (tc.label || '') + ' · ' + (tc.effective_from || '') + ' → ' + (tc.effective_to || '');
+  if (meta) meta.textContent = (tc.label || '') + ' · ' + fmtDate(tc.effective_from) + ' – ' + fmtDate(tc.effective_to);
 }
 
 /* ─────────────────────────── about / footer ─────────────────────────── */
@@ -882,9 +943,9 @@ async function loadAbout() {
     $('#aboutPanel').innerHTML =
       '<h3>' + (state.lang === 'ur' ? 'یہ کیسے کام کرتا ہے' : 'How this works, and what it rests on') + '</h3>' +
       '<div class="about-grid">' +
-        '<div class="about-item"><b>Tariff configuration</b>' + esc(tc.label) + '<br><span class="muted">' + esc(tc.effective_from) + ' → ' + esc(tc.effective_to) + ' · verified ' + esc(tc.verified_on) + '</span></div>' +
+        '<div class="about-item"><b>Tariff rates</b>' + esc(tc.label) + '<br><span class="muted">' + esc(fmtDate(tc.effective_from)) + ' – ' + esc(fmtDate(tc.effective_to)) + ' · checked ' + esc(fmtDate(tc.verified_on)) + '</span></div>' +
         '<div class="about-item"><b>Rulebook</b>' + esc(tc.billing_period.legal_max_days) + '-day billing month · CSM clauses 4.3.1, 6.1.1, 6.4.1</div>' +
-        '<div class="about-item"><b>Reader in use</b>' + esc(caps.mode) + '</div>' +
+        '<div class="about-item"><b>How bills are read</b>' + esc(caps.claude_enabled ? 'By an AI reader, or typed by you.' : caps.ocr_enabled ? 'On BillSahi\'s server without outside AI, or typed by you.' : 'From PDFs, or typed by you.') + '</div>' +
         '<div class="about-item"><b>Privacy</b>Bills are read in memory and never stored. Name, address and reference number are masked in every report.</div>' +
       '</div>' +
       '<details style="margin-top:12px"><summary style="cursor:pointer;font-weight:700">The rules BillSahi applies</summary>' +
@@ -893,7 +954,7 @@ async function loadAbout() {
       about.sources.map((s) => '<li style="font-size:13px">' + esc(s) + '</li>').join('') + '</ul></details>' +
       '<p class="disclaimer">' + esc(about.limits.join('  ')) + '</p>';
     const health = await api('/api/health');
-    $('#healthNote').textContent = `Engine ${health.engine_version} · tariff config ${health.tariff_config} · ${health.mode}` + (health.tariff_stale ? ' · ' + (health.tariff_stale_note || 'Tariff configuration expired') : '');
+    $('#healthNote').textContent = health.tariff_stale ? TARIFF_EXPIRED() : '';
   } catch (err) { /* footer is decorative; stay silent */ }
 }
 
@@ -913,7 +974,8 @@ function init() {
 
   $('#langToggle').addEventListener('click', () => {
     state.lang = state.lang === 'en' ? 'ur' : 'en';
-    applyLang(); loadSamples();
+    applyLang(); loadSamples(); checkBackend();
+    if ($('#screen-fields').classList.contains('is-active')) { state.fields = collectFields(); renderForms(); }
     if (state.report) renderVerdict();
   });
 
@@ -946,9 +1008,10 @@ function init() {
       const res = await api('/api/extract/meter', { method: 'POST', body: fd });
       const box = $('#meterResult');
       box.hidden = false;
+      state.meterPhotoAdded = true;
       if (res.ok && res.meter_reading) {
         state.fields.user_meter_reading = res.meter_reading;
-        state.fields.user_meter_reading_date = new Date().toISOString().slice(0, 10);
+        state.fields.user_meter_reading_date = new Date(Date.now() + 5 * 3600 * 1000).toISOString().slice(0, 10);   // today in Pakistan
         const input = document.getElementById('f_user_meter_reading');
         if (input) input.value = res.meter_reading;
         box.className = 'notice notice-ok';

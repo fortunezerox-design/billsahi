@@ -181,7 +181,7 @@ def test_the_guard_says_why_in_plain_language():
 
 def test_a_correctly_read_bill_still_produces_a_real_claim():
     report = audit(get_sample("late-reading-slab-jump").fields)
-    assert report.overcharge.total_pkr > 6000
+    assert report.overcharge.total_pkr > 5000
 
 
 # ---------------------------------------------------------------- reference numbers

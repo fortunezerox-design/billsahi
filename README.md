@@ -29,8 +29,8 @@ Deploying to Vercel instead? See **[VERCEL.md](VERCEL.md)** — the repository i
 Open <http://localhost:8000>. The app, the API and the sample bills are all served from one process.
 
 ```bash
-PYTHONPATH=backend python -m pytest backend/tests -q     # 198 tests
-PYTHONPATH=backend python scripts/run_nepra_eval.py       # agreement with NEPRA's findings
+PYTHONPATH=backend python -m pytest backend/tests -q     # 234 tests
+PYTHONPATH=backend python scripts/run_nepra_eval.py       # reconstructed regression cases
 ```
 
 **No API key is required.** With no `ANTHROPIC_API_KEY` the app reads bills with local OCR
@@ -44,7 +44,7 @@ Haiku reads the bill instead — well under one rupee per bill. The rule engine 
 
 1. **Upload** — photo or PDF of the bill. A photo of the household's own meter is optional.
 2. **Audit** — every check passes or fails against a *named rule*, with the evidence beside it, and the
-   overcharge worked out in rupees, line by line.
+   possible overcharge worked out in rupees, line by line.
 3. **Act** — one tap produces a complaint in Urdu and English that cites the clause, ready for LESCO,
    and for NEPRA if LESCO does not fix it.
 
@@ -99,9 +99,10 @@ This is the part most likely to be wrong in a tool like this, so it is the part 
 * **Only this month is compared.** Arrears, instalments and late-payment surcharges are stripped from
   both sides, so an old unpaid balance can never be presented as an overcharge.
 * **Corrections are sequential and additive.** They are applied in a fixed order — billing period →
-  slab → category → reading evidence → CSM average — each one on top of the last. The rupees each
-  check is responsible for therefore add up *exactly* to the total. There is a test for this, on every
-  sample bill.
+  slab → category → reading evidence → CSM average — each one on top of the last, so nothing is counted twice. There is a test
+  for this, on every sample bill.
+* **Extra-day units are not claimed.** Units used on days beyond the 30-day limit belong on the next bill.
+  Their amount is shown separately and is never part of the possible overcharge.
 * **The claim is capped at what was actually charged**, and every figure is labelled an estimate with
   its basis shown.
 * **Reconstruction guard** — BillSahi rebuilds the bill *as issued*. If that reconstruction differs
@@ -111,15 +112,17 @@ This is the part most likely to be wrong in a tool like this, so it is the part 
 
 ### One worked example
 
-A family in Ichhra, 212 units billed over a 34-day cycle, billed un-protected:
+A made-up family in Ichhra, 212 units billed over a 34-day cycle, billed un-protected:
 
 ```
-Charges printed on the bill this month                     Rs 10,989.20
-  Extra days in the billing cycle (34 days against 30)      Rs  1,306.31
-  Pushed into a more expensive slab by the extra days       Rs    938.75
-  Wrong consumer category — Un-protected instead of Protected Rs 4,485.41
-The same month, rebuilt under the rules                     Rs  4,258.73
-Estimated overcharge                                        Rs  6,730.47
+Charges printed on the bill this month                         Rs 10,989.20
+The same month, rebuilt under the rules                        Rs  4,258.73
+
+  Pushed into a more expensive slab by the extra days          Rs    938.75
+  Wrong category — Un-protected instead of Protected           Rs  4,485.41
+Possible overcharge                                            Rs  5,424.16
+
+Extra-day units that belong on the next bill (not claimed)     Rs  1,306.31
 ```
 
 Every line is one rule, cited, with its evidence.
@@ -148,10 +151,10 @@ backend/app/
   reference.py      honest LESCO reference-number decoding (format + U/R only)
   complaint/        Urdu + English complaint generator
   privacy/          masking — name, address, reference, meter number
-  data/             sample bills, NEPRA-derived regression cases
+  data/             made-up sample bills, reconstructed regression cases
   main.py           FastAPI
-backend/tests/      198 tests
-scripts/            sample-bill generator, NEPRA agreement harness, public/ sync
+backend/tests/      234 tests
+scripts/            sample-bill generator, regression-case runner, public/ sync
 api/index.py        Vercel entry point   ·   vercel.json   ·   public/ (what Vercel serves)
 ```
 
@@ -168,31 +171,27 @@ api/index.py        Vercel entry point   ·   vercel.json   ·   public/ (what V
 | `POST /api/audit/masked` | The same report with every identifier masked |
 | `POST /api/complaint` | Urdu + English complaints, with the audit |
 | `POST /api/complaint/text` | The same as a plain-text download |
-| `GET /api/samples`, `/api/samples/{id}`, `/api/samples/{id}/pdf` | Built-in example bills |
-| `GET /api/nepra-cases` | The regression cases and the current agreement rate |
+| `GET /api/samples`, `/api/samples/{id}`, `/api/samples/{id}/pdf` | Built-in made-up example bills |
+| `GET /api/nepra-cases` | The reconstructed regression cases and how many give the expected result |
 | `GET /api/about`, `/api/health` | Rules, sources, tariff config, reader in use |
 
 ---
 
-## Evidence: we test it against the regulator
+## Reconstructed test cases
 
-NEPRA publishes its findings on overbilling. `backend/app/data/nepra_cases.py` holds nine cases built
-from findings NEPRA has placed on record — readings beyond 30 days moving consumers out of the protected
-category, lifeline homes pushed above 50 units, endless estimated billing, charging beyond the meter, billing
-cycles of 30 to 40 days, and units that the two printed readings do not support — plus two control cases
-where the bill is correct.
+`backend/app/data/nepra_cases.py` holds nine test cases. The team wrote them to follow patterns in
+NEPRA's published findings: readings beyond 30 days, lifeline homes pushed above 50 units, repeated
+estimated billing, charging beyond the meter, and units that the two printed readings do not support.
+Two of the nine are control cases where the bill is correct.
 
 ```
 $ PYTHONPATH=backend python scripts/run_nepra_eval.py
-BillSahi flagged the same violation NEPRA found in 9 of 9 cases — 100% agreement.
+The rules gave the expected result in 9 of 9 reconstructed cases.
 ```
 
-**Read that number honestly.** These cases are *reconstructions* of NEPRA's published findings, so a
-100% score shows the engine implements the rules correctly — it is **not yet independent validation**.
-The proposal commits the team to turning 10–15 *actual* published Complaints Resolution Committee
-decisions against LESCO into test cases; this harness is the machinery that number will be produced
-with. Drop the real decisions into `NEPRA_CASES` in the same shape and the same command prints the real
-number. Report whatever it is — that is the entire point of measuring it.
+**What this shows:** our rules behave as intended on cases we wrote ourselves. **What it does not show:**
+NEPRA has not validated BillSahi or agreed with its results. Testing against actual published NEPRA
+decisions is planned, not done. The sample bills in the app are made up too.
 
 ---
 
@@ -220,12 +219,12 @@ number. Report whatever it is — that is the entire point of measuring it.
    endpoint and home screen warn when the configured period has expired.
 3. **Reading a photograph is never perfect.** That is why low-confidence fields go back to the
    household, and why the manual form exists.
-4. **The NEPRA agreement number is not yet independent validation** — see above.
+4. **NEPRA has not validated BillSahi or agreed with its results.** The test cases are reconstructed.
 5. **This is not legal advice** and does not create a lawyer–client relationship with anyone.
 
-## Where it goes next
+## Planned, not built
 
 The Consumer Service Manual binds every distribution company, so moving beyond LESCO needs only a new
-bill-layout adapter. Next: the actual CRC decision corpus, then SNGPL gas bills under OGRA (the same
+bill-layout adapter. Next: tests against actual published NEPRA decisions, then SNGPL gas bills under OGRA (the same
 slab problem), then WhatsApp and Urdu voice access — because the households that need this most are
 the least likely to install an app.

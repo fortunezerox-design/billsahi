@@ -9,12 +9,12 @@ under three minutes.
 
 ```bash
 cd billsahi
-PYTHONPATH=backend python -m pytest backend/tests -q      # 198 passed — say this number out loud once
-PYTHONPATH=backend python scripts/run_nepra_eval.py       # 12 of 12 — and then immediately say it is reconstructed
+PYTHONPATH=backend python -m pytest backend/tests -q      # 234 passed — say this number out loud once
+PYTHONPATH=backend python scripts/run_nepra_eval.py       # 9 of 9 reconstructed cases — our own tests, not NEPRA decisions
 ./run.sh                                                  # app on http://localhost:8000
 ```
 
-Have a sample LESCO bill PDF and a photo of one ready on the phone you will demo with.
+Have a made-up sample bill PDF and a photo of one ready on the phone you will demo with.
 
 ---
 
@@ -26,15 +26,17 @@ Have a sample LESCO bill PDF and a photo of one ready on the phone you will demo
 > enforces them when someone complains. Almost nobody knows them. We built the thing that does."
 
 **0:20 — Show the problem, not a slide**
-Open the app. Tap the first sample: *34-day cycle, 212 units — the slab cliff*.
+Open the app. Say "this is a made-up sample bill", then tap the first sample: *34-day cycle, 212 units —
+the slab cliff*.
 
 **0:35 — The verdict card**
-> "Three rules broken. Six thousand seven hundred and thirty rupees."
+> "One late meter reading caused three problems on this bill. Possible overcharge: five thousand four
+> hundred and twenty-four rupees."
 Point at the three flags. Then open **How was this worked out?**
 > "This is the part we would defend hardest. Every rupee is a line you can check with a calculator
-> against the bill in your hand. The extra days: thirteen hundred. The slab they pushed you into: nine
-> hundred. The wrong category: four and a half thousand. They add up to the total — we never count the
-> same rupee twice."
+> against the bill in your hand. The more expensive slab: nine hundred and thirty-nine. The wrong
+> category: four thousand four hundred and eighty-five. The extra-day units, thirteen hundred and six
+> rupees, belong on the next bill, so we show them separately and do not claim them."
 
 **1:20 — Show a bill that is fine**
 Tap the third sample: *A correct bill — nothing wrong*.
@@ -52,10 +54,9 @@ Go back, open the first bill, press **Write my complaint**. Show the Urdu tab, t
 > on whether they were cheated."
 
 **2:30 — Close on proof, and on honesty**
-> "A hundred and thirty tests. Nine NEPRA findings, nine agreements — and we will tell you
-> plainly that those twelve are reconstructed from NEPRA's published findings, not transcribed
-> decisions. Turning ten to fifteen actual decisions into test cases is tomorrow's work, and we will
-> report whatever number we get."
+> "234 automated tests pass. Nine of our test cases are reconstructed from patterns in NEPRA's published
+> findings. We wrote them ourselves, so they show our rules work as intended. NEPRA has not validated
+> this. Testing against actual published decisions is planned."
 
 ---
 
@@ -90,11 +91,10 @@ Because you cannot test it, cannot explain it, and cannot put it in front of NEP
 deterministic: same bill, same verdict, same rupees, every time. That is what makes it evidence rather
 than opinion.
 
-**"How accurate is it against NEPRA?"**
-Nine of nine on the cases we have — and we will tell you those are reconstructed from NEPRA's
-published findings, so they prove the rules are implemented correctly, not that we have been
-independently validated. The real number comes from the actual published decisions against LESCO,
-which is the next thing we do. We will report it whatever it is.
+**"Has NEPRA validated this?"**
+No. We have nine test cases that we reconstructed from patterns in NEPRA's published findings, and our
+rules give the expected result on all nine. That shows the rules work as we intended. It is not NEPRA
+agreement or independent validation. Testing against actual published decisions is planned.
 
 **"What about privacy? These are poor families' details."**
 The bill is read in memory and never written to disk. Name, address, reference number and meter number
@@ -103,10 +103,10 @@ sign-up, no CNIC, no analytics. The unmasked details exist in exactly one place:
 household itself chooses to generate, because a complaint without a reference number cannot be filed.
 
 **"LESCO will just ignore these complaints."**
-Maybe individually. But structured, evidence-backed complaints naming a clause are what NEPRA's
-complaint process is built to act on, and repeated complaints citing the same clause in the same
-sub-division are exactly the pattern that made NEPRA hold its excessive-billing inquiry in the first
-place. The scale argument is that one rulebook covers every DISCO.
+Maybe individually. But a household can then take the same evidence to NEPRA, and the app drafts that
+letter too. Complaints can matter: NEPRA held an inquiry after consumers complained of excessive and wrong
+bills in July and August 2023 (source: <https://www.dawn.com/news/amp/1795120>). The scale argument is
+that one rulebook covers every DISCO.
 
 **"How does it make money / scale?"**
 It does not need to make money to matter, but the path is clear: the Consumer Service Manual binds
@@ -122,14 +122,17 @@ clause wrongly will fail at NEPRA, not succeed.
 
 ## Numbers you can say without hedging
 
-* 130 automated tests, passing.
-* 8 rules checked on every bill, each citing a named clause.
-* 9 NEPRA-derived cases, 9 agreements — *reconstructed, and we say so*.
+* 234 automated tests, passing.
+* 7 checks on every bill: 6 cite a named rule, and 1 (unusual rise) is our own warning.
+* 9 reconstructed test cases, all giving the expected result. *Not NEPRA decisions or validation.*
 * Target: upload to ready complaint in under one minute.
 
 ## Numbers from the proposal, to quote as context
 
-* Rs 45bn of overbilling attributed to LESCO in the July 2026 audit of power companies.
+* In July 2026, audit officials told a
+  Public Accounts Committee panel that LESCO accounted for Rs 45bn of DISCO overbilling. Officials also
+  said affected consumers had been refunded. Sources: <https://tribune.com.pk/story/2619943> and
+  <https://www.thenews.pk/print/1427993>
 * One unit past the 200-unit slab can take a bill from about Rs 2,330 to over Rs 8,000.
 * 30 days is the legal maximum billing period; NEPRA found cycles of 30 to 40 days and more.
 
@@ -139,7 +142,7 @@ clause wrongly will fail at NEPRA, not succeed.
 
 * No internet → the app still runs: PDF text layer, local OCR, or the manual form. Say so; it is a
   feature you built on purpose.
-* The photo will not read → use a sample bill. Every sample is internally consistent and generated from
+* The photo will not read → use a sample bill. Every sample is made up, internally consistent and generated from
   the same tariff config the engine uses.
 * Someone disputes a number in the verdict → open **How was this worked out?** on the projector and read
   the lines. That is the whole design.

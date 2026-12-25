@@ -311,10 +311,12 @@ def run_audit_masked(request: AuditRequest) -> dict:
 
 @app.post("/api/complaint")
 def complaint(request: ComplaintRequest) -> dict:
-    report = audit(request.fields)
+    report = audit(request.fields, confidence=request.confidence, confirmed=request.confirmed)
     response = build_complaints(
         request.fields,
         report,
+        meter_photo_supplied=request.meter_photo_supplied,
+        earlier_bills_supplied=request.earlier_bills_supplied,
         include_personal_details=request.include_personal_details,
         addressee=request.addressee,
         complainant_name=request.complainant_name,
@@ -327,9 +329,11 @@ def complaint(request: ComplaintRequest) -> dict:
 @app.post("/api/complaint/text")
 def complaint_text(request: ComplaintRequest) -> PlainTextResponse:
     """The complaint as a plain .txt download."""
-    report = audit(request.fields)
+    report = audit(request.fields, confidence=request.confidence, confirmed=request.confirmed)
     response = build_complaints(
         request.fields, report,
+        meter_photo_supplied=request.meter_photo_supplied,
+        earlier_bills_supplied=request.earlier_bills_supplied,
         include_personal_details=request.include_personal_details,
         addressee=request.addressee,
         complainant_name=request.complainant_name,
@@ -381,7 +385,7 @@ def sample_audit(sample_id: str) -> dict:
 # --------------------------------------------------------------------------
 @app.get("/api/nepra-cases")
 def nepra_cases() -> dict:
-    """The regression cases and the current agreement rate with NEPRA's findings."""
+    """Reconstructed regression cases, and how many the rules flag as expected."""
     from .data.nepra_cases import NEPRA_CASES
     from .schemas import CheckStatus
 
@@ -409,9 +413,9 @@ def nepra_cases() -> dict:
         "agreed": agreed,
         "total": len(NEPRA_CASES),
         "agreement_rate": round(100.0 * agreed / len(NEPRA_CASES), 1) if NEPRA_CASES else 0.0,
-        "note": "These cases are reconstructed from NEPRA's published findings (see backend/app/data/nepra_cases.py). "
-                "Loading the actual published decisions against LESCO, as the proposal commits to on 23 December, "
-                "replaces this set and produces the number we report.",
+        "note": "These cases are reconstructed by the team from patterns in NEPRA's published findings. They test "
+                "that our rules behave as intended. They are not NEPRA decisions, and NEPRA has not validated "
+                "or agreed with these results.",
     }
 
 

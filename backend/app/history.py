@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
+from .formatting import fmt_date
 from .schemas import BillData
 
 MONTH_ORDER = {m: i + 1 for i, m in enumerate(
@@ -165,7 +166,7 @@ def merge_history(current: BillData, earlier: list[BillData]) -> tuple[BillData,
             if month_key(bill.billing_month) == prev_key and bill.reading_date_current is not None:
                 updates["reading_date_previous"] = bill.reading_date_current
                 notes.append(
-                    f"Previous reading date ({bill.reading_date_current.isoformat()}) taken from "
+                    f"Previous reading date ({fmt_date(bill.reading_date_current)}) taken from "
                     f"the {month_label(prev_key)} bill you supplied."
                 )
                 break

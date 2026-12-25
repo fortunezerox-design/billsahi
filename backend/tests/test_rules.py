@@ -159,18 +159,20 @@ def test_money_lines_add_up_to_the_total(sample):
 
 
 @pytest.mark.parametrize("sample", SAMPLES, ids=lambda s: s.id)
-def test_overcharge_equals_printed_minus_corrected(sample):
+def test_overcharge_and_next_bill_equal_printed_minus_corrected(sample):
     report = audit(sample.fields)
     over = report.overcharge
     if over.printed_total is not None and over.corrected_total is not None:
-        assert abs(over.total_pkr - max(0.0, over.printed_total - over.corrected_total)) < 0.02
+        split = over.total_pkr + over.next_bill_pkr + over.unexplained_pkr
+        assert abs(split - max(0.0, over.printed_total - over.corrected_total)) < 0.02
 
 
 @pytest.mark.parametrize("sample", SAMPLES, ids=lambda s: s.id)
 def test_no_individual_check_claims_more_than_the_total(sample):
     report = audit(sample.fields)
     for check in report.checks:
-        assert check.overcharge_pkr <= report.overcharge.total_pkr + 0.01
+        limit = report.overcharge.next_bill_pkr if check.id == "billing_period" else report.overcharge.total_pkr
+        assert check.overcharge_pkr <= limit + 0.01
 
 
 def test_overcharge_is_never_negative():
@@ -185,7 +187,8 @@ def test_extra_days_and_slab_jump_are_separately_attributed():
     slab = by_id(report, "slab_jump").overcharge_pkr
     status = by_id(report, "protected_lifeline_status").overcharge_pkr
     assert period > 0 and slab > 0 and status > 0
-    assert abs((period + slab + status) - report.overcharge.total_pkr) < 0.02
+    assert abs(period - report.overcharge.next_bill_pkr) < 0.02
+    assert abs((slab + status) - report.overcharge.total_pkr) < 0.02
 
 
 def test_claim_never_exceeds_what_was_actually_charged():

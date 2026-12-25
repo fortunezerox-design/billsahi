@@ -51,8 +51,8 @@ def extract_from_upload(
     if try_claude and claude.is_enabled():
         try:
             return _validated(claude.read_bill(filename, content))
-        except Exception as exc:  # network, quota, bad response — never fatal
-            warnings.append(f"The AI reader could not be reached ({type(exc).__name__}); used the local reader instead.")
+        except Exception:  # network, quota, bad response — never fatal
+            warnings.append("The AI reader could not be reached, so the bill was read on BillSahi's server instead.")
 
     # 2 / 3 — deterministic local readers
     try:
@@ -68,8 +68,7 @@ def extract_from_upload(
         if "pip install" in detail or "not installed" in detail:
             warnings.append(
                 "Photos and scanned pages cannot be read automatically at this address because no image reader "
-                "is switched on. If this is your deployment, set ANTHROPIC_API_KEY in your host's environment "
-                "variables and redeploy. You can also type the six key fields below — every rule still runs, "
+                "is switched on. You can type the six key fields below — every rule still runs, "
                 "and nothing is lost by typing them."
             )
         else:

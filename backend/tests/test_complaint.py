@@ -50,7 +50,7 @@ def test_complaint_states_the_rupee_amount():
     report = audit(sample.fields)
     res = build_complaints(sample.fields, report)
     assert f"{report.overcharge.total_pkr:,.0f}" in doc(res, "en").body
-    assert "اندازاً زیادہ وصولی" in doc(res, "ur").body
+    assert "ممکنہ زیادہ وصولی" in doc(res, "ur").body
 
 
 def test_complaint_never_alleges_fraud():

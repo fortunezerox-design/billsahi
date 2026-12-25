@@ -284,7 +284,7 @@ SAMPLES: list[SampleBill] = [
     SampleBill(
         id="late-reading-slab-jump",
         title="34-day cycle, 212 units — the slab cliff",
-        title_ur="۳۴ دن کا بل، ۲۱۲ یونٹس — مہنگا سلیب",
+        title_ur="34 دن کا بل، 212 یونٹس — مہنگا سلیب",
         story="A family in Ichhra used the same electricity as always, but the meter reader came four days late. "
               "Those extra days pushed the bill past 200 units.",
         expected="Billing period + slab jump + lost protected status should all be flagged.",
@@ -294,7 +294,7 @@ SAMPLES: list[SampleBill] = [
     SampleBill(
         id="lifeline-over-50",
         title="Lifeline household pushed above 50 units",
-        title_ur="لائف لائن گھرانہ ۵۰ یونٹس سے اوپر",
+        title_ur="لائف لائن گھرانہ 50 یونٹس سے اوپر",
         story="Rukhsana Bibi uses about 45 units a month on a 1 kW lifeline connection. One 38-day cycle put her "
               "in the 51–100 band at more than twice the rate.",
         expected="Billing period + slab jump inside the lifeline bands should be flagged.",

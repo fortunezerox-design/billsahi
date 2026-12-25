@@ -248,6 +248,12 @@ details.working summary::-webkit-details-marker{display:none}
 details.working summary::before{content:"＋ ";font-weight:800}
 details.working[open] summary::before{content:"− "}
 
+.next-bill{background:#fbf4e6;border:1px solid #ecd9ae;border-radius:10px;padding:2px 13px;margin:0 0 14px}
+.confirm-value{margin-top:8px}
+
+/* Urdu screen: each line takes its direction from its own text, so a leading number stays in place */
+body.ur :is(.check-title,.check-sum,.verdict-headline,.verdict-meta span,.money-label,.money-row span,.compare-top span,.remedy,.reader-note,.notice,.muted){unicode-bidi:plaintext}
+
 /* ══════════ CHECKS ══════════ */
 .check-list{display:flex;flex-direction:column;gap:10px}
 .check{background:var(--card);border:1px solid var(--line);border-radius:var(--r-sm);overflow:hidden;box-shadow:var(--sh-1);transition:box-shadow .2s}
@@ -268,11 +274,14 @@ details.working[open] summary::before{content:"− "}
   margin-inline-start:auto;font-weight:800;color:var(--red);white-space:nowrap;font-size:14.5px;
   background:var(--red-soft);border-radius:999px;padding:4px 11px;font-variant-numeric:tabular-nums;
 }
+.check-amount.is-next{color:var(--amber);background:#fbf4e6}
 .check-chevron{color:var(--ink-3);font-size:14px;transition:transform .2s;flex:0 0 auto;margin-top:6px}
 .check.is-open .check-chevron{transform:rotate(180deg)}
 .check-body{display:none;padding:0 14px 15px;border-top:1px dashed var(--line)}
 .check.is-open .check-body{display:block;animation:rise .25s ease}
 .rule-cite{background:#fbf9f5;border:1px solid var(--line);border-inline-start:4px solid var(--g500);border-radius:10px;padding:11px 13px;margin:12px 0;font-size:14.5px;line-height:1.55}
+.rule-cite .rule-source{display:block;color:var(--ink-3);font-size:13.5px;margin-bottom:6px}
+.rule-cite .rule-text{display:block}
 .rule-cite .clause{font-weight:800;color:var(--g900);display:block;margin-bottom:2px}
 .ev-list{list-style:none;padding:0;margin:10px 0}
 .ev-list li{padding:6px 0;border-bottom:1px dashed var(--line);font-size:14.5px;line-height:1.45}

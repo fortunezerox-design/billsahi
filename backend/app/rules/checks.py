@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Optional
 
+from ..formatting import fmt_date, whole
 from ..schemas import (
     BillData,
     Category,
@@ -105,14 +106,6 @@ class CheckInput:
         return "medium" if low >= 0.6 else "low"
 
 
-def _money(v: float) -> str:
-    return f"Rs {v:,.0f}"
-
-
-def _units(v: Optional[float]) -> str:
-    return "—" if v is None else f"{v:g}"
-
-
 def _status_from(cond: bool, missing: bool) -> CheckStatus:
     if missing:
         return CheckStatus.NEEDS_DATA
@@ -130,9 +123,9 @@ def check_billing_period(i: CheckInput) -> CheckResult:
 
     ev: list[Evidence] = []
     if b.reading_date_previous:
-        ev.append(Evidence(label="Previous reading date", value=b.reading_date_previous.isoformat(), source="bill"))
+        ev.append(Evidence(label="Previous reading date", value=fmt_date(b.reading_date_previous), source="bill"))
     if b.reading_date_current:
-        ev.append(Evidence(label="Present reading date", value=b.reading_date_current.isoformat(), source="bill"))
+        ev.append(Evidence(label="Present reading date", value=fmt_date(b.reading_date_current), source="bill"))
     if days is not None:
         ev.append(Evidence(label="Days between readings", value=f"{days} days", source="calculation"))
     ev.append(Evidence(label="Legal maximum", value=f"{limit} days", source="tariff"))
@@ -168,9 +161,12 @@ def check_billing_period(i: CheckInput) -> CheckResult:
             contributes_to_claim=amount > 0,
             remedy=(
                 "Ask LESCO to bill 30 days: the units for the extra "
-                f"{days - limit} days must be removed or carried to the next bill."
+                f"{days - limit} days belong on the next bill."
             ),
-            remedy_ur=f"لیسکو سے 30 دن کا بل بنانے کا مطالبہ کریں: اضافی {days - limit} دنوں کے یونٹس ختم یا اگلے بل میں منتقل کیے جائیں۔",
+            remedy_ur=f"لیسکو سے 30 دن کا بل بنانے کا مطالبہ کریں: اضافی {days - limit} دنوں کے یونٹس اگلے بل میں شامل ہونے چاہئیں۔",
+            request="Please bill 30 days only, and carry the units for the "
+                    + ("extra day" if days - limit == 1 else f"{days - limit} extra days") + " to the next bill.",
+            request_ur=f"براہِ کرم صرف 30 دن کا بل بنایا جائے اور اضافی {days - limit} دن کے یونٹس اگلے بل میں شامل کیے جائیں۔",
         )
 
     return CheckResult(
@@ -191,11 +187,11 @@ def check_slab_jump(i: CheckInput) -> CheckResult:
     applied = i.applied_category
     ev: list[Evidence] = []
     if b.units_billed is not None:
-        ev.append(Evidence(label="Units billed", value=f"{b.units_billed:g}", source="bill"))
+        ev.append(Evidence(label="Units billed", value=f"{whole(b.units_billed)}", source="bill"))
     if i.billing_days:
         ev.append(Evidence(label="Billing days", value=str(i.billing_days), source="calculation"))
     if i.prorated_units is not None:
-        ev.append(Evidence(label="Same usage over 30 days", value=f"{i.prorated_units:.0f} units", source="calculation"))
+        ev.append(Evidence(label="Same usage over 30 days", value=f"{whole(i.prorated_units)} units", source="calculation"))
 
     title, title_ur = "Slab jump from the extra days", "اضافی دنوں سے سلیب کی تبدیلی"
 
@@ -225,30 +221,33 @@ def check_slab_jump(i: CheckInput) -> CheckResult:
     true_slab = money.slab_of(i.prorated_units, t, applied)
     boundary = money.slab_boundary_crossed(i.prorated_units, b.units_billed, t, applied)
     if boundary is not None:
-        ev.append(Evidence(label="Slab ceiling crossed", value=f"{boundary:g} units", source="tariff"))
+        ev.append(Evidence(label="Slab ceiling crossed", value=f"{whole(boundary)} units", source="tariff"))
 
     if billed_slab is not None and true_slab is not None and billed_slab > true_slab:
         summary = (
-            f"{b.units_billed:g} units were billed. Scaled to a lawful 30-day month the same usage is "
-            f"{i.prorated_units:.0f} units — under the {boundary:g}-unit ceiling. The extra days alone pushed this "
+            f"{whole(b.units_billed)} units were billed. Scaled to a lawful 30-day month the same usage is "
+            f"{whole(i.prorated_units)} units — under the {whole(boundary)}-unit ceiling. The extra days alone pushed this "
             f"bill into a more expensive slab."
         )
         return CheckResult(
             id="slab_jump", title=title, title_ur=title_ur, status=CheckStatus.FAIL,
             rule=RULE_SLAB_JUMP, summary=summary,
             summary_ur=(
-                f"{b.units_billed:g} یونٹس بل کیے گئے۔ قانونی 30 دن کے مہینے میں یہی استعمال "
-                f"{i.prorated_units:.0f} یونٹس بنتا ہے — جو {boundary:g} یونٹس کی حد سے کم ہے۔ "
+                f"{whole(b.units_billed)} یونٹس بل کیے گئے۔ قانونی 30 دن کے مہینے میں یہی استعمال "
+                f"{whole(i.prorated_units)} یونٹس بنتا ہے — جو {whole(boundary)} یونٹس کی حد سے کم ہے۔ "
                 f"صرف اضافی دنوں نے بل کو مہنگے سلیب میں پہنچا دیا۔"
             ),
             evidence=ev, overcharge_pkr=round(amount, 2), overcharge_basis=basis,
             confidence=i.conf("units_billed", "reading_date_previous", "reading_date_current"),
             contributes_to_claim=amount > 0,
             remedy=(
-                f"Ask for re-billing on {i.prorated_units:.0f} units, which keeps the household inside the "
-                f"{boundary:g}-unit slab."
+                f"Ask for re-billing on {whole(i.prorated_units)} units, which keeps the household inside the "
+                f"{whole(boundary)}-unit slab."
             ),
-            remedy_ur=f"{i.prorated_units:.0f} یونٹس پر دوبارہ بل بنانے کا مطالبہ کریں، جس سے گھرانہ {boundary:g} یونٹس کے سلیب میں رہتا ہے۔",
+            remedy_ur=f"{whole(i.prorated_units)} یونٹس پر دوبارہ بل بنانے کا مطالبہ کریں، جس سے گھرانہ {whole(boundary)} یونٹس کے سلیب میں رہتا ہے۔",
+            request=f"Please re-issue this bill on {whole(i.prorated_units)} units, within the slab of up to "
+                    f"{whole(boundary)} units.",
+            request_ur=f"براہِ کرم یہ بل {whole(i.prorated_units)} یونٹس پر، {whole(boundary)} یونٹس تک کے سلیب میں دوبارہ جاری کیا جائے۔",
         )
 
     near = ""
@@ -314,8 +313,8 @@ def check_category_status(i: CheckInput) -> CheckResult:
                 f"{money.category_name(entitled, t)} ({i.entitlement_reason}).{extra}"
             ),
             summary_ur=(
-                f"بل {money.category_name(applied, t)} کے نرخوں پر بنا، حالانکہ استعمال کے ریکارڈ کے مطابق یہ گھرانہ "
-                f"{money.category_name(entitled, t)} کا حقدار ہے ({_ur_category(entitled)})۔"
+                f"بل {_ur_category(applied)} نرخوں پر بنا، حالانکہ استعمال کے ریکارڈ کے مطابق یہ گھرانہ "
+                f"{_ur_category(entitled)} کیٹیگری کا حقدار ہے۔"
             ),
             evidence=ev, overcharge_pkr=round(amount, 2), overcharge_basis=basis,
             confidence=i.conf("category_applied", "units_history_last6"),
@@ -324,14 +323,17 @@ def check_category_status(i: CheckInput) -> CheckResult:
                 f"Ask for the bill to be re-issued at {money.category_name(entitled, t)} rates and for the "
                 f"category record to be corrected for the coming months."
             ),
-            remedy_ur=f"مطالبہ کریں کہ بل {money.category_name(entitled, t)} کے نرخوں پر دوبارہ جاری کیا جائے اور آنے والے مہینوں کے لیے کیٹیگری درست کی جائے۔",
+            remedy_ur=f"مطالبہ کریں کہ بل {_ur_category(entitled)} نرخوں پر دوبارہ جاری کیا جائے اور آنے والے مہینوں کے لیے کیٹیگری درست کی جائے۔",
+            request=f"Please re-issue the bill at {money.category_name(entitled, t)} rates and correct my category "
+                    f"record for the coming months.",
+            request_ur=f"براہِ کرم بل {_ur_category(entitled)} نرخوں پر دوبارہ جاری کیا جائے اور آنے والے مہینوں کے لیے میری کیٹیگری کا ریکارڈ درست کیا جائے۔",
         )
 
     return CheckResult(
         id="protected_lifeline_status", title=title, title_ur=title_ur, status=CheckStatus.PASS,
         rule=RULE_CATEGORY,
         summary=f"Billed as {money.category_name(applied, t)} — consistent with the usage record on the bill.",
-        summary_ur=f"بل {money.category_name(applied, t)} کے نرخوں پر بنا — بل پر درج استعمال کے ریکارڈ کے مطابق۔",
+        summary_ur=f"بل {_ur_category(applied)} نرخوں پر بنا — بل پر درج استعمال کے ریکارڈ کے مطابق۔",
         evidence=ev, confidence=i.conf("category_applied", "units_history_last6"),
     )
 
@@ -386,7 +388,7 @@ def check_average_billing(i: CheckInput) -> CheckResult:
                 f"for two months at most, and must then be replaced."
             ),
             summary_ur=(
-                f"یہ بل میٹر کی اصل ریڈنگ پر نہیں بنا — {_ur_digits(n) if n else 'مسلسل'} تخمینی بل۔ "
+                f"یہ بل میٹر کی اصل ریڈنگ پر نہیں بنا — {n if n else 'مسلسل'} تخمینی بل۔ "
                 f"خراب میٹر پر زیادہ سے زیادہ دو ماہ اوسط بلنگ ہو سکتی ہے، اس کے بعد میٹر تبدیل کرنا لازمی ہے۔"
             ),
             evidence=ev, overcharge_pkr=round(amount, 2), overcharge_basis=basis,
@@ -397,6 +399,9 @@ def check_average_billing(i: CheckInput) -> CheckResult:
                 "adjusted on actual consumption once it is."
             ),
             remedy_ur="مطالبہ کریں کہ میٹر دو بلنگ سائیکل کے اندر تبدیل کیا جائے اور تخمینی بلوں کو اصل استعمال کے مطابق درست کیا جائے۔",
+            request="Please replace the meter within two billing cycles and adjust the estimated bills to actual "
+                    "consumption.",
+            request_ur="براہِ کرم میٹر دو بلنگ سائیکل کے اندر تبدیل کیا جائے اور تخمینی بل اصل استعمال کے مطابق درست کیے جائیں۔",
         )
 
     if estimated:
@@ -404,7 +409,7 @@ def check_average_billing(i: CheckInput) -> CheckResult:
             id="average_billing", title=title, title_ur=title_ur, status=CheckStatus.WARNING,
             rule=RULE_AVERAGE,
             summary=f"Estimated reading, but only {n} in a row — still inside the two-month limit. Watch the next bill.",
-            summary_ur=f"ریڈنگ تخمینی ہے، مگر مسلسل صرف {_ur_digits(n)} — دو ماہ کی حد کے اندر۔ اگلے بل پر نظر رکھیں۔",
+            summary_ur=f"ریڈنگ تخمینی ہے، مگر مسلسل صرف {n} — دو ماہ کی حد کے اندر۔ اگلے بل پر نظر رکھیں۔",
             evidence=ev, confidence=i.conf("billing_type", "consecutive_estimated_bills"),
             remedy="If the next bill is also estimated, this becomes a violation and the meter must be replaced.",
             remedy_ur="اگر اگلا بل بھی تخمینی آیا تو یہ خلاف ورزی بن جائے گی اور میٹر تبدیل کرنا لازمی ہوگا۔",
@@ -419,12 +424,6 @@ def check_average_billing(i: CheckInput) -> CheckResult:
     )
 
 
-def _ur_digits(n: Optional[int]) -> str:
-    if n is None:
-        return ""
-    return str(n).translate(str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹"))
-
-
 # --------------------------------------------------------------------------
 # 5. advance reading — the consumer's own meter photo
 # --------------------------------------------------------------------------
@@ -433,13 +432,13 @@ def check_advance_reading(i: CheckInput) -> CheckResult:
     amount, basis = i.amount("advance_reading")
     ev: list[Evidence] = []
     if b.user_meter_reading is not None:
-        ev.append(Evidence(label="Your own meter reading", value=f"{b.user_meter_reading:g}", source="user"))
+        ev.append(Evidence(label="Your own meter reading", value=f"{whole(b.user_meter_reading)}", source="user"))
     if b.user_meter_reading_date:
-        ev.append(Evidence(label="Date of your photo", value=b.user_meter_reading_date.isoformat(), source="user"))
+        ev.append(Evidence(label="Date of your reading", value=fmt_date(b.user_meter_reading_date), source="user"))
     if b.meter_reading_current is not None:
-        ev.append(Evidence(label="Reading the bill charges to", value=f"{b.meter_reading_current:g}", source="bill"))
+        ev.append(Evidence(label="Reading the bill charges to", value=f"{whole(b.meter_reading_current)}", source="bill"))
     if b.meter_reading_previous is not None:
-        ev.append(Evidence(label="Previous reading on the bill", value=f"{b.meter_reading_previous:g}", source="bill"))
+        ev.append(Evidence(label="Previous reading on the bill", value=f"{whole(b.meter_reading_previous)}", source="bill"))
 
     title, title_ur = "Charging beyond the meter", "میٹر سے زیادہ ریڈنگ"
 
@@ -472,12 +471,12 @@ def check_advance_reading(i: CheckInput) -> CheckResult:
             id="advance_reading", title=title, title_ur=title_ur, status=CheckStatus.FAIL,
             rule=RULE_ADVANCE,
             summary=(
-                f"Your meter shows {b.user_meter_reading:g} but the bill charges to {b.meter_reading_current:g} — "
-                f"{diff:g} units the meter has not recorded."
+                f"Your meter shows {whole(b.user_meter_reading)} but the bill charges to {whole(b.meter_reading_current)} — "
+                f"{whole(diff)} units the meter has not recorded."
             ),
             summary_ur=(
-                f"آپ کے میٹر پر {b.user_meter_reading:g} درج ہے جبکہ بل {b.meter_reading_current:g} تک بنایا گیا ہے — "
-                f"{diff:g} یونٹس ایسے جن کا اندراج میٹر پر موجود نہیں۔"
+                f"آپ کے میٹر پر {whole(b.user_meter_reading)} درج ہے جبکہ بل {whole(b.meter_reading_current)} تک بنایا گیا ہے — "
+                f"{whole(diff)} یونٹس ایسے جن کا اندراج میٹر پر موجود نہیں۔"
             ),
             evidence=ev, overcharge_pkr=round(amount, 2), overcharge_basis=basis,
             confidence=i.conf("user_meter_reading", "meter_reading_current"),
@@ -485,13 +484,15 @@ def check_advance_reading(i: CheckInput) -> CheckResult:
             remedy="Send the dated photograph of your meter with the complaint and ask for the bill to be corrected "
                    "to the reading the meter actually shows.",
             remedy_ur="میٹر کی تاریخ کے ساتھ تصویر شکایت کے ساتھ بھیجیں اور مطالبہ کریں کہ بل اس ریڈنگ کے مطابق درست کیا جائے جو میٹر پر درج ہے۔",
+            request="Please correct the bill to the reading my meter actually shows.",
+            request_ur="براہِ کرم بل اس ریڈنگ کے مطابق درست کیا جائے جو میرے میٹر پر درج ہے۔",
         )
 
     return CheckResult(
         id="advance_reading", title=title, title_ur=title_ur, status=CheckStatus.PASS,
         rule=RULE_ADVANCE,
-        summary=f"Your meter shows {b.user_meter_reading:g}, consistent with the {b.meter_reading_current:g} charged.",
-        summary_ur=f"آپ کے میٹر پر {b.user_meter_reading:g} درج ہے، جو بل کی گئی ریڈنگ {b.meter_reading_current:g} سے مطابقت رکھتا ہے۔",
+        summary=f"Your meter shows {whole(b.user_meter_reading)}, consistent with the {whole(b.meter_reading_current)} charged.",
+        summary_ur=f"آپ کے میٹر پر {whole(b.user_meter_reading)} درج ہے، جو بل کی گئی ریڈنگ {whole(b.meter_reading_current)} سے مطابقت رکھتا ہے۔",
         evidence=ev, confidence=i.conf("user_meter_reading", "meter_reading_current"),
     )
 
@@ -506,9 +507,9 @@ def check_unusual_spike(i: CheckInput) -> CheckResult:
         prev = b.units_history_12m.get(_same_month_last_year_key(b.billing_month))
     ev: list[Evidence] = []
     if b.units_billed is not None:
-        ev.append(Evidence(label="Units this month", value=f"{b.units_billed:g}", source="bill"))
+        ev.append(Evidence(label="Units this month", value=f"{whole(b.units_billed)}", source="bill"))
     if prev is not None:
-        ev.append(Evidence(label="Same month last year", value=f"{prev:g} units", source="bill"))
+        ev.append(Evidence(label="Same month last year", value=f"{whole(prev)} units", source="bill"))
     ev.append(Evidence(label="Threshold used", value="1.5x the same month last year", source="calculation"))
 
     title, title_ur = "Unusual rise in usage", "استعمال میں غیر معمولی اضافہ"
@@ -524,17 +525,31 @@ def check_unusual_spike(i: CheckInput) -> CheckResult:
             remedy_ur="بل پر درج بارہ ماہ کے ریکارڈ میں گزشتہ سال اسی مہینے کا عدد موجود ہوتا ہے۔",
         )
 
+    # An unclear, unconfirmed figure is a question for the household, not a finding.
+    if i.confidence.get("previous_year_same_month_units", 1.0) < 0.75:
+        return CheckResult(
+            id="unusual_spike", title=title, title_ur=title_ur, status=CheckStatus.NEEDS_DATA,
+            rule=RULE_SPIKE,
+            summary=f"Last year's figure for this month looks like {whole(prev)} units, but it was not read clearly. "
+                    f"Please confirm it before the comparison is made.",
+            summary_ur=f"گزشتہ سال اسی مہینے کا عدد {whole(prev)} یونٹس لگتا ہے، مگر واضح نہیں پڑھا گیا۔ "
+                       f"موازنے سے پہلے اس کی تصدیق کریں۔",
+            evidence=ev, confidence="low",
+            remedy="Go back to the details, open “More fields”, and correct or confirm “Same month last year”.",
+            remedy_ur="معلومات والے صفحے پر واپس جائیں، ”مزید معلومات“ کھولیں اور ”گزشتہ سال اسی مہینے“ کا عدد درست کریں یا اس کی تصدیق کریں۔",
+        )
+
     ratio = float(b.units_billed) / float(prev)
     if ratio > 1.5:
         return CheckResult(
             id="unusual_spike", title=title, title_ur=title_ur, status=CheckStatus.WARNING,
             rule=RULE_SPIKE,
             summary=(
-                f"{b.units_billed:g} units is {ratio:.1f} times the {prev:g} units used in the same month last year. "
+                f"{whole(b.units_billed)} units is {ratio:.1f} times the {whole(prev)} units used in the same month last year. "
                 f"This is not a violation on its own — but check it against your own meter."
             ),
             summary_ur=(
-                f"{b.units_billed:g} یونٹس گزشتہ سال اسی مہینے کے {prev:g} یونٹس سے {ratio:.1f} گنا زیادہ ہے۔ "
+                f"{whole(b.units_billed)} یونٹس گزشتہ سال اسی مہینے کے {whole(prev)} یونٹس سے {ratio:.1f} گنا زیادہ ہے۔ "
                 f"یہ بذات خود خلاف ورزی نہیں — مگر اپنے میٹر سے ضرور ملائیں۔"
             ),
             evidence=ev, confidence=i.conf("units_billed", "previous_year_same_month_units"),
@@ -545,8 +560,8 @@ def check_unusual_spike(i: CheckInput) -> CheckResult:
     return CheckResult(
         id="unusual_spike", title=title, title_ur=title_ur, status=CheckStatus.PASS,
         rule=RULE_SPIKE,
-        summary=f"{b.units_billed:g} units against {prev:g} in the same month last year — within the expected range.",
-        summary_ur=f"{b.units_billed:g} یونٹس، گزشتہ سال اسی مہینے کے {prev:g} یونٹس کے مقابلے — معمول کی حد کے اندر۔",
+        summary=f"{whole(b.units_billed)} units against {whole(prev)} in the same month last year — within the expected range.",
+        summary_ur=f"{whole(b.units_billed)} یونٹس، گزشتہ سال اسی مہینے کے {whole(prev)} یونٹس کے مقابلے — معمول کی حد کے اندر۔",
         evidence=ev, confidence=i.conf("units_billed", "previous_year_same_month_units"),
     )
 
@@ -566,11 +581,11 @@ def check_bill_arithmetic(i: CheckInput) -> CheckResult:
     b = i.bill
     ev: list[Evidence] = []
     if b.meter_reading_previous is not None:
-        ev.append(Evidence(label="Previous reading", value=f"{b.meter_reading_previous:g}", source="bill"))
+        ev.append(Evidence(label="Previous reading", value=f"{whole(b.meter_reading_previous)}", source="bill"))
     if b.meter_reading_current is not None:
-        ev.append(Evidence(label="Present reading", value=f"{b.meter_reading_current:g}", source="bill"))
+        ev.append(Evidence(label="Present reading", value=f"{whole(b.meter_reading_current)}", source="bill"))
     if b.units_billed is not None:
-        ev.append(Evidence(label="Units billed", value=f"{b.units_billed:g}", source="bill"))
+        ev.append(Evidence(label="Units billed", value=f"{whole(b.units_billed)}", source="bill"))
 
     title, title_ur = "Bill arithmetic", "بل کا حساب"
 
@@ -593,25 +608,27 @@ def check_bill_arithmetic(i: CheckInput) -> CheckResult:
             id="bill_arithmetic", title=title, title_ur=title_ur, status=CheckStatus.FAIL,
             rule=RULE_ARITHMETIC,
             summary=(
-                f"The readings differ by {expected:g} units, but {actual:g} units were billed — a difference of "
-                f"{actual - expected:+g} units."
+                f"The readings differ by {whole(expected)} units, but {whole(actual)} units were billed — a difference of "
+                f"{actual - expected:+.0f} units."
             ),
             summary_ur=(
-                f"دونوں ریڈنگز کا فرق {expected:g} یونٹس ہے، مگر بل {actual:g} یونٹس کا بنا — "
-                f"{actual - expected:+g} یونٹس کا فرق۔"
+                f"دونوں ریڈنگز کا فرق {whole(expected)} یونٹس ہے، مگر بل {whole(actual)} یونٹس کا بنا — "
+                f"{actual - expected:+.0f} یونٹس کا فرق۔"
             ),
             evidence=ev, overcharge_pkr=round(amount, 2), overcharge_basis=basis,
             confidence=i.conf("meter_reading_previous", "meter_reading_current", "units_billed"),
             contributes_to_claim=amount > 0,
             remedy="Ask LESCO to reconcile the units charged with the two readings printed on the same bill.",
             remedy_ur="لیسکو سے مطالبہ کریں کہ بل پر درج دونوں ریڈنگز کے مطابق یونٹس درست کیے جائیں۔",
+            request="Please correct the units charged to match the two readings printed on the bill.",
+            request_ur="براہِ کرم چارج کیے گئے یونٹس بل پر درج دونوں ریڈنگز کے مطابق درست کیے جائیں۔",
         )
 
     return CheckResult(
         id="bill_arithmetic", title=title, title_ur=title_ur, status=CheckStatus.PASS,
         rule=RULE_ARITHMETIC,
-        summary=f"{b.meter_reading_current:g} minus {b.meter_reading_previous:g} equals the {actual:g} units billed.",
-        summary_ur=f"{b.meter_reading_current:g} میں سے {b.meter_reading_previous:g} منہا کریں تو بل کے {actual:g} یونٹس بنتے ہیں۔",
+        summary=f"{whole(b.meter_reading_current)} minus {whole(b.meter_reading_previous)} equals the {whole(actual)} units billed.",
+        summary_ur=f"{whole(b.meter_reading_current)} میں سے {whole(b.meter_reading_previous)} منہا کریں تو بل کے {whole(actual)} یونٹس بنتے ہیں۔",
         evidence=ev, confidence=i.conf("meter_reading_previous", "meter_reading_current", "units_billed"),
     )
 

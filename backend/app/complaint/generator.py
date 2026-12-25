@@ -13,10 +13,15 @@ Tone rules, deliberately enforced:
 
 from __future__ import annotations
 
-from datetime import date
+import re
 from typing import Optional
 
+from ..formatting import (
+    fmt_date, fmt_date_ur, month_ur, rs, rs2, rs2_ur, rs_ur, today_karachi, whole,
+)
 from ..privacy import masking
+from ..reference import complaint_addressee, complaint_addressee_ur
+from ..rules.engine import _history_from_table
 from ..schemas import (
     AuditReport,
     BillData,
@@ -58,146 +63,142 @@ CLAUSE_UR = {
 }
 
 
-def _rs(v: float) -> str:
-    return f"Rs {v:,.0f}"
-
-
-def _rs_ur(v: float) -> str:
-    return f"{v:,.0f}".translate(str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")) + " روپے"
-
-
-def _ur_digits(s: str) -> str:
-    return str(s).translate(str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹"))
+BLANK = "________________________"
+BULLETS_UR = ["الف", "ب", "ج", "د", "ہ", "و", "ز", "ح"]
+LESCO_ADDRESS_EN = "22-A, Queen's Road, Lahore"
+LESCO_ADDRESS_UR = "22-اے، کوئنز روڈ، لاہور"
 
 
 def _violations(report: AuditReport) -> list[CheckResult]:
     return [c for c in report.checks if c.status == CheckStatus.FAIL]
 
 
-def _warnings(report: AuditReport) -> list[CheckResult]:
-    return [c for c in report.checks if c.status == CheckStatus.WARNING]
-
-
-def _evidence_lines_en(check: CheckResult) -> str:
-    rows = []
-    for ev in check.evidence:
-        value = ev.value or ""
-        rows.append(f"      • {ev.label}{': ' + value if value else ''}  [{ev.source}]")
-    return "\n".join(rows)
-
-
-def _evidence_lines_ur(check: CheckResult) -> str:
-    rows = []
-    for ev in check.evidence:
-        value = _ur_digits(ev.value) if ev.value else ""
-        rows.append(f"      • {_ur_label(ev.label)}{': ' + value if value else ''}")
-    return "\n".join(rows)
-
-
-UR_LABELS = {
-    "Previous reading date": "پچھلی ریڈنگ کی تاریخ",
-    "Present reading date": "موجودہ ریڈنگ کی تاریخ",
-    "Days between readings": "دو ریڈنگز کے درمیان دن",
-    "Legal maximum": "قانونی حد",
-    "Billing days printed on the bill": "بل پر درج بلنگ دن",
-    "Units billed": "بل کیے گئے یونٹس",
-    "Billing days": "بلنگ کے دن",
-    "Same usage over 30 days": "یہی استعمال 30 دن میں",
-    "Slab ceiling crossed": "عبور کی گئی سلیب حد",
-    "Category printed on the bill": "بل پر درج کیٹیگری",
-    "Category applied": "لاگو کی گئی کیٹیگری",
-    "Category the household qualifies for": "گھرانے کی حقدار کیٹیگری",
-    "Reading billed": "بل کی گئی ریڈنگ",
-    "Rule": "اصول",
-    "Billing type printed on the bill": "بل پر درج بلنگ کی قسم",
-    "Estimated bills in a row": "مسلسل تخمینی بل",
-    "Your own meter reading": "آپ کے اپنے میٹر کی ریڈنگ",
-    "Date of your photo": "آپ کی تصویر کی تاریخ",
-    "Reading the bill charges to": "بل جس ریڈنگ تک بنایا گیا",
-    "Previous reading on the bill": "بل پر پچھلی ریڈنگ",
-    "Units this month": "اس ماہ کے یونٹس",
-    "Same month last year": "گزشتہ سال اسی مہینے",
-    "Threshold used": "استعمال کی گئی حد",
-    "Previous reading": "پچھلی ریڈنگ",
-    "Present reading": "موجودہ ریڈنگ",
-}
-
-
-def _ur_label(label: str) -> str:
-    return UR_LABELS.get(label, label)
-
-
 # --------------------------------------------------------------------------
-def _identity_block(bill: BillData, include_details: bool, lang: str) -> tuple[str, str]:
-    name = bill.consumer_name if include_details else masking.mask_name(bill.consumer_name)
-    address = bill.address if include_details else masking.mask_address(bill.address)
-    ref = bill.reference_number if include_details else masking.mask_reference(bill.reference_number)
-    meter = bill.meter_number if include_details else masking.mask_meter(bill.meter_number)
+# the parts every letter is built from
+# --------------------------------------------------------------------------
+def _identity(bill: BillData, include_details: bool, lang: str) -> str:
+    """Only what was read. A blank line is left for the details an office needs."""
+    def keep(value, mask):
+        return value if include_details else mask(value)
 
-    sub_div = bill.sub_division or "________________________"
-    conn = (bill.connection_class or "").title() or "________________________"
-    en = [
-        f"    Name:              {name or '________________________'}",
-        f"    Address:           {address or '________________________'}",
-        f"    Reference number:  {ref or '________________________'}",
-        f"    Consumer ID:       {bill.consumer_id or '________________________'}",
-        f"    Sub-division:      {sub_div}",
-        f"    Connection:        {conn}",
-        f"    Meter number:      {meter or '________________________'}",
-        f"    Billing month:     {bill.billing_month or '________________________'}",
+    en = lang == "en"
+    rows = [
+        ("Name" if en else "نام", keep(bill.consumer_name, masking.mask_name) or BLANK),
+        ("Address" if en else "پتہ", keep(bill.address, masking.mask_address) or BLANK),
+        ("Reference number" if en else "ریفرنس نمبر", keep(bill.reference_number, masking.mask_reference) or BLANK),
+        ("Consumer ID" if en else "کنزیومر آئی ڈی", bill.consumer_id),
+        ("Meter number" if en else "میٹر نمبر", keep(bill.meter_number, masking.mask_meter)),
     ]
-    conn_ur = {"urban": "شہری", "rural": "دیہی"}.get(bill.connection_class or "", "________________________")
-    ur = [
-        f"    صارف کا نام:       {name or '________________________'}",
-        f"    پتہ:               {address or '________________________'}",
-        f"    ریفرنس نمبر:       {_ur_digits(ref) if ref else '________________________'}",
-        f"    کنزیومر آئی ڈی:    {_ur_digits(bill.consumer_id) if bill.consumer_id else '________________________'}",
-        f"    سب ڈویژن:          {sub_div if bill.sub_division else '________________________'}",
-        f"    کنکشن کی قسم:      {conn_ur}",
-        f"    میٹر نمبر:         {_ur_digits(meter) if meter else '________________________'}",
-        f"    بلنگ کا مہینہ:     {bill.billing_month or '________________________'}",
-    ]
-    return "\n".join(en), "\n".join(ur)
+    return "\n".join(f"    {label}: {value}" for label, value in rows if value)
 
 
-def _money_block_en(over: Overcharge) -> str:
-    if over.total_pkr <= 0:
-        return ("BillSahi could not compute a rupee amount from the information available. The rule violations "
-                "set out below are nevertheless visible on the face of the bill, and the bill should be corrected.")
-    lines = [f"    Estimated overcharge for this billing month: {_rs(over.total_pkr)}", ""]
-    lines.append("    How this figure was reached:")
+def _evidence(check: CheckResult, bill: BillData, lang: str) -> str:
+    """The one or two figures an officer needs in order to verify the finding."""
+    en = lang == "en"
+    day = fmt_date if en else fmt_date_ur
+    prev, cur = bill.meter_reading_previous, bill.meter_reading_current
+    if check.id == "billing_period" and bill.reading_date_previous and bill.reading_date_current:
+        a, b = day(bill.reading_date_previous), day(bill.reading_date_current)
+        return f"reading dates {a} and {b}" if en else f"ریڈنگ کی تاریخیں {a} اور {b}"
+    if check.id in ("slab_jump", "bill_arithmetic") and None not in (prev, cur):
+        return (f"meter readings {whole(prev)} and {whole(cur)}" if en
+                else f"میٹر ریڈنگز {whole(prev)} اور {whole(cur)}")
+    if check.id == "protected_lifeline_status":
+        history = bill.units_history_last6 or _history_from_table(bill)[0]
+        if history:
+            units = ", ".join(whole(h) for h in history) if en else "، ".join(whole(h) for h in history)
+            return f"units in the last six months: {units}" if en else f"گزشتہ چھ ماہ کے یونٹس: {units}"
+    if check.id == "average_billing" and bill.consecutive_estimated_bills:
+        n = bill.consecutive_estimated_bills
+        return f"{n} estimated bills in a row" if en else f"مسلسل {n} تخمینی بل"
+    if check.id == "advance_reading" and bill.user_meter_reading_date:
+        d = day(bill.user_meter_reading_date)
+        return f"my meter reading taken on {d}" if en else f"میرے میٹر کی ریڈنگ، بتاریخ {d}"
+    return ""
+
+
+def _findings(violations: list[CheckResult], bill: BillData, lang: str) -> str:
+    en = lang == "en"
+    if not violations:
+        return ("    The automated check found no violation. This letter relies on the readings and documents attached."
+                if en else
+                "    خودکار جانچ میں کوئی خلاف ورزی سامنے نہیں آئی۔ یہ خط منسلکہ ریڈنگز اور دستاویزات کی بنیاد پر ہے۔")
+    out = []
+    for n, c in enumerate(violations, 1):
+        clause = c.rule.clause if en else CLAUSE_UR.get(c.id, "")
+        # the letter is written by the household, so "your meter" becomes "my meter"
+        found = c.summary.replace("Your meter", "My meter") if en else c.summary_ur.replace("آپ کے میٹر", "میرے میٹر")
+        out.append(f"    ({n}) {c.title if en else c.title_ur} [{clause}]")
+        out.append(f"        {found}")
+        evidence = _evidence(c, bill, lang)
+        if evidence:
+            out.append(f"        Evidence: {evidence}." if en else f"        ثبوت: {evidence}۔")
+    return "\n".join(out)
+
+
+def _amount(over: Overcharge, violations: list[CheckResult], lang: str) -> str:
+    en = lang == "en"
+    lines = []
     if over.printed_total is not None:
-        lines.append(f"      • Charges printed on the bill for this month: {_rs(over.printed_total)}")
-    for step in over.steps:
-        if abs(step.amount) < 0.005:
-            continue
-        lines.append(f"      • {step.label}: {_rs(step.amount)}")
-        if step.note:
-            lines.append(f"        ({step.note})")
-    if over.corrected_total is not None:
-        lines.append(f"      • The same month rebuilt under the rules: {_rs(over.corrected_total)}")
-    lines.append("")
-    lines.append(f"    Basis: {over.basis}")
+        lines.append(f"    Charged this month: {rs2(over.printed_total)}" if en
+                     else f"    اس ماہ وصول کی گئی رقم: {rs2_ur(over.printed_total)}")
+    if over.total_pkr > 0:
+        lines.append(f"    Possible overcharge: {rs(over.total_pkr)} (estimate)" if en
+                     else f"    ممکنہ زیادہ وصولی: {rs_ur(over.total_pkr)} (تخمینہ)")
+        for c in violations:
+            if c.id != "billing_period" and c.overcharge_pkr > 0:
+                lines.append(f"      - {c.title}: {rs2(c.overcharge_pkr)}" if en
+                             else f"      - {c.title_ur}: {rs2_ur(c.overcharge_pkr)}")
+    else:
+        lines.append("    No overcharge amount is claimed in this letter." if en
+                     else "    اس خط میں زیادہ وصولی کی کوئی رقم طلب نہیں کی جا رہی۔")
+    if over.next_bill_pkr > 0:
+        units = whole(over.next_bill_units)
+        lines.append(
+            f"    Extra-day units that belong on the next bill: {units} units, charged on this bill as "
+            f"{rs(over.next_bill_pkr)}. I am not claiming this amount as overcharge." if en else
+            f"    اضافی دنوں کے یونٹس جو اگلے بل میں آنے چاہئیں: {units} یونٹس، جن کے اس بل میں "
+            f"{rs_ur(over.next_bill_pkr)} لگائے گئے۔ میں یہ رقم زیادہ وصولی کے طور پر طلب نہیں کر رہا/رہی۔")
     return "\n".join(lines)
 
 
-def _money_block_ur(over: Overcharge) -> str:
-    if over.total_pkr <= 0:
-        return ("دستیاب معلومات سے بل ساہی رقم کا تعین نہیں کر سکا، تاہم نیچے درج اصولوں کی خلاف ورزی بل پر واضح ہے "
-                "اور بل درست کیا جانا چاہیے۔")
-    lines = [f"    اس بلنگ ماہ کے لیے اندازاً زیادہ وصولی: {_rs_ur(over.total_pkr)}", ""]
-    lines.append("    یہ رقم کیسے نکالی گئی:")
-    if over.printed_total is not None:
-        lines.append(f"      • بل پر درج اس ماہ کے اخراجات: {_rs_ur(over.printed_total)}")
-    for step in over.steps:
-        if abs(step.amount) < 0.005:
-            continue
-        lines.append(f"      • {step.label}: {_rs_ur(step.amount)}")
-    if over.corrected_total is not None:
-        lines.append(f"      • اصولوں کے مطابق اسی ماہ کا درست بل: {_rs_ur(over.corrected_total)}")
-    lines.append("")
-    lines.append("    نوٹ: ہر تصحیح پچھلی تصحیح کے اوپر لاگو کی گئی ہے، اس لیے رقمیں دہرائی نہیں گئیں۔")
-    return "\n".join(lines)
+def _requests(over: Overcharge, violations: list[CheckResult], lang: str) -> str:
+    en = lang == "en"
+    items = [c.request if en else c.request_ur for c in violations]
+    items = [i for i in items if i]
+    if over.total_pkr > 0:
+        items.append(f"Please credit the possible overcharge of {rs(over.total_pkr)} to my account and issue a "
+                     f"corrected bill." if en else
+                     f"براہِ کرم ممکنہ زیادہ وصولی کے {rs_ur(over.total_pkr)} میرے کھاتے میں جمع کیے جائیں اور درست بل جاری کیا جائے۔")
+    else:
+        items.append("Please review this bill and issue a corrected bill where an error is found." if en
+                     else "براہِ کرم اس بل کا جائزہ لیا جائے اور غلطی کی صورت میں درست بل جاری کیا جائے۔")
+    marks = [chr(97 + i) for i in range(len(items))] if en else BULLETS_UR
+    return "\n".join(f"    ({m}) {text}" for m, text in zip(marks, items))
+
+
+def _attachments(lang: str, department: str, meter_photo: bool, earlier_bills: bool) -> str:
+    """Lists only what exists: the bill, and what the household actually supplied."""
+    en = lang == "en"
+    items = ["Copy of the bill" if en else "بل کی نقل"]
+    if department == "nepra":
+        items.append("Copy of my complaint to LESCO, and its reply if any" if en
+                     else "لیسکو کو دی گئی شکایت کی نقل، اور جواب اگر ملا ہو")
+    if meter_photo:
+        items.append("Photo of my meter" if en else "میرے میٹر کی تصویر")
+    if earlier_bills:
+        items.append("Earlier bills" if en else "پچھلے بل")
+    return "\n".join(f"    ({n}) {text}" for n, text in enumerate(items, 1))
+
+
+def _number(sections: list[tuple[str, str]]) -> str:
+    return "\n\n".join(f"{n}. {title}\n{body}" for n, (title, body) in enumerate(sections, 1))
+
+
+def _sro(tariff) -> str:
+    """'279(I)/2026' from the notification named in the tariff config."""
+    m = re.search(r"\d+\(\w+\)/\d{4}", str(tariff["notification"].get("base_tariff", "")))
+    return m.group(0) if m else ""
 
 
 # --------------------------------------------------------------------------
@@ -209,50 +210,41 @@ def build_complaints(
     complainant_name: Optional[str] = None,
     complainant_contact: Optional[str] = None,
     complainant_address: Optional[str] = None,
+    meter_photo_supplied: bool = False,
+    earlier_bills_supplied: bool = False,
 ) -> ComplaintResponse:
-    tariff = load_tariff()
+    sro = _sro(load_tariff())
     violations = _violations(report)
-    warnings = _warnings(report)
     over = report.overcharge
-    today = date.today().strftime("%d %B %Y")
-    today_ur = _ur_digits(date.today().strftime("%d-%m-%Y"))
+    today = today_karachi()
 
-    id_en, id_ur = _identity_block(bill, include_personal_details, "en")
+    if include_personal_details:
+        bill = bill.model_copy(update={"address": complainant_address or bill.address})
+        signer = complainant_name or bill.consumer_name or BLANK
+        contact = complainant_contact or BLANK
+        ref = bill.reference_number or "__________"
+    else:      # a masked copy must not leak the name through the signature
+        signer, contact = BLANK, BLANK
+        ref = masking.mask_reference(bill.reference_number) or "__________"
+
+    def letter(lang: str, department: str) -> str:
+        return _letter(lang, department, bill, violations, over, sro, today, signer, contact, ref,
+                       include_personal_details, meter_photo_supplied, earlier_bills_supplied)
+
     docs: list[ComplaintDocument] = []
-
-    signer_en = complainant_name or (bill.consumer_name if include_personal_details else None) or "________________________"
-    signer_ur = signer_en
-    contact_en = complainant_contact or "________________________"
-    address_en = complainant_address or (bill.address if include_personal_details else None) or "________________________"
-
-    ref_for_subject = (
-        bill.reference_number if include_personal_details else masking.mask_reference(bill.reference_number)
-    ) or "__________"
-
-    # ---------------------------------------------------------------- LESCO
     if addressee in ("lesco", "both"):
-        body_en = _lesco_english(bill, report, violations, warnings, over, tariff.label, tariff.notification_summary,
-                                 id_en, today, signer_en, contact_en, address_en, ref_for_subject)
-        body_ur = _lesco_urdu(bill, report, violations, warnings, over, tariff.label, id_ur, today_ur,
-                              signer_ur, contact_en, address_en, ref_for_subject)
         docs.append(ComplaintDocument(lang="en", title="Complaint to LESCO — English",
-                                      addressee="Director Customer Services, LESCO", body=body_en,
+                                      addressee="Director Customer Services, LESCO", body=letter("en", "lesco"),
                                       department="lesco", recipient_email=DEPARTMENT_EMAILS["lesco"]))
         docs.append(ComplaintDocument(lang="ur", title="لیسکو کو شکایت — اردو",
-                                      addressee="ڈائریکٹر کسٹمر سروسز، لیسکو", body=body_ur,
+                                      addressee="ڈائریکٹر کسٹمر سروسز، لیسکو", body=letter("ur", "lesco"),
                                       department="lesco", recipient_email=DEPARTMENT_EMAILS["lesco"]))
-
-    # ---------------------------------------------------------------- NEPRA
     if addressee in ("nepra", "both"):
-        body_en = _nepra_english(bill, report, violations, warnings, over, tariff.label, tariff.notification_summary,
-                                 id_en, today, signer_en, contact_en, address_en, ref_for_subject)
-        body_ur = _nepra_urdu(bill, report, violations, warnings, over, tariff.label, id_ur, today_ur,
-                              signer_ur, contact_en, address_en, ref_for_subject)
         docs.append(ComplaintDocument(lang="en", title="Escalation to NEPRA — English",
-                                      addressee="Registrar / Consumer Complaints, NEPRA", body=body_en,
+                                      addressee="Registrar / Consumer Complaints, NEPRA", body=letter("en", "nepra"),
                                       department="nepra", recipient_email=DEPARTMENT_EMAILS["nepra"]))
         docs.append(ComplaintDocument(lang="ur", title="نیپرا کو اپیل — اردو",
-                                      addressee="رجسٹرار / کنزیومر شکایات، نیپرا", body=body_ur,
+                                      addressee="رجسٹرار / کنزیومر شکایات، نیپرا", body=letter("ur", "nepra"),
                                       department="nepra", recipient_email=DEPARTMENT_EMAILS["nepra"]))
 
     return ComplaintResponse(
@@ -269,245 +261,70 @@ def build_complaints(
     )
 
 
-# --------------------------------------------------------------------------
-def _lesco_english(bill, report, violations, warnings, over, tariff_label, tariff_note, id_en, today,
-                   signer, contact, address, ref) -> str:
-    parts: list[str] = []
-    from ..reference import complaint_addressee
-    addressee_line = complaint_addressee(bill.sub_division)
-    office_note = (f"\n    (sub-division as printed on the bill: {bill.sub_division})" if bill.sub_division else "")
-    parts.append(f"To\n    {addressee_line}\n    Lahore Electric Supply Company (LESCO){office_note}\n")
-    parts.append(f"Date: {today}\n")
-    parts.append(f"Subject: Complaint against excess billing — reference number {ref}, "
-                 f"billing month {bill.billing_month or '________'}\n")
-    parts.append("Respected Sir/Madam,")
-    parts.append(
-        "I write to complain about the electricity bill issued against the connection detailed below. On checking "
-        "the bill against NEPRA's own rules, the following possible violations are visible on the face of the bill. "
-        "I request that the bill be corrected and the excess amount adjusted.\n"
-    )
-    parts.append("1.  CONNECTION DETAILS\n" + id_en + "\n")
+def _letter(lang, department, bill, violations, over, sro, today, signer, contact, ref,
+            include_details, meter_photo, earlier_bills) -> str:
+    en = lang == "en"
+    lesco = department == "lesco"
+    month = (bill.billing_month if en else month_ur(bill.billing_month)) or "________"
 
-    parts.append("2.  POSSIBLE VIOLATIONS, WITH THE RULE AND THE EVIDENCE")
-    if violations:
-        for n, c in enumerate(violations, 1):
-            parts.append(f"\n  2.{n}  {c.title} — {c.rule.clause}")
-            parts.append(f"       Rule: {c.rule.text}")
-            parts.append(f"       Found: {c.summary}")
-            ev = _evidence_lines_en(c)
-            if ev:
-                parts.append("       Evidence:\n" + ev)
-            if c.overcharge_pkr > 0:
-                parts.append(f"       Amount attributable: {_rs(c.overcharge_pkr)} — {c.overcharge_basis}")
+    if en:
+        to = (f"To\n    {complaint_addressee(None)}\n    {LESCO_ADDRESS_EN}" if lesco else
+              "To\n    The Registrar / Consumer Complaints\n    National Electric Power Regulatory Authority (NEPRA)")
+        if lesco and bill.sub_division:
+            to += f"\n    Copy to: {complaint_addressee(bill.sub_division)}"
+        subject = (f"Subject: {'Complaint about' if lesco else 'Complaint against LESCO about'} my electricity bill — "
+                   f"reference number {ref}, {month}")
+        greeting = "Respected Sir/Madam,"
+        opening = ("I checked this bill against NEPRA's billing rules. The points below appear to be possible "
+                   "violations. Please review them and correct the bill." if lesco else
+                   "This LESCO bill appears to break NEPRA's billing rules. I ask the Authority to review the points "
+                   "below.")
+        sections = [
+            ("CONNECTION", _identity(bill, include_details, lang)),
+            ("POSSIBLE VIOLATIONS", _findings(violations, bill, lang)),
+            ("AMOUNT", _amount(over, violations, lang)),
+        ]
+        if not lesco:
+            sections.append(("COMPLAINT TO LESCO",
+                             "    I approached LESCO first on ____________ (complaint number ____________)."))
+        sections += [
+            ("REQUESTS" if lesco else "REQUESTS — PLEASE DIRECT LESCO TO ACT ON THESE", _requests(over, violations, lang)),
+            ("ATTACHED", _attachments(lang, department, meter_photo, earlier_bills)),
+        ]
+        closing = ("Please reply in writing within the period set by the Consumer Service Manual. If this is not "
+                   "resolved, I may complain to NEPRA.\n\n" if lesco else "")
+        closing += f"Yours faithfully,\n    {signer}\n    Contact: {contact}"
+        footer = (f"Prepared with BillSahi{f' using NEPRA tariff S.R.O. {sro}' if sro else ''}. Amounts are estimates. "
+                  f"This is not legal advice and does not allege fraud.")
+        date_line = f"Date: {fmt_date(today)}"
     else:
-        parts.append("  No violation was identified by the automated check; this complaint is filed on the basis of "
-                     "the readings and documents attached.\n")
+        to = (f"بخدمت\n    {complaint_addressee_ur(None)}\n    {LESCO_ADDRESS_UR}" if lesco else
+              "بخدمت\n    رجسٹرار / کنزیومر شکایات\n    نیشنل الیکٹرک پاور ریگولیٹری اتھارٹی (نیپرا)")
+        if lesco and bill.sub_division:
+            to += f"\n    نقل برائے: {complaint_addressee_ur(bill.sub_division)}"
+        subject = (f"موضوع: {'بجلی کے بل کے بارے میں شکایت' if lesco else 'لیسکو کے بجلی کے بل کے خلاف شکایت'} — "
+                   f"ریفرنس نمبر {ref}، {month}")
+        greeting = "جنابِ عالی،"
+        opening = ("میں نے یہ بل نیپرا کے بلنگ اصولوں کے مطابق جانچا ہے۔ درج ذیل نکات ممکنہ خلاف ورزیاں معلوم ہوتے ہیں۔ "
+                   "براہِ کرم ان کا جائزہ لے کر بل درست کیا جائے۔" if lesco else
+                   "لیسکو کا یہ بل بظاہر نیپرا کے بلنگ اصولوں کے مطابق نہیں۔ اتھارٹی سے درخواست ہے کہ درج ذیل نکات کا جائزہ لے۔")
+        sections = [
+            ("کنکشن کی تفصیل", _identity(bill, include_details, lang)),
+            ("ممکنہ خلاف ورزیاں", _findings(violations, bill, lang)),
+            ("متعلقہ رقم", _amount(over, violations, lang)),
+        ]
+        if not lesco:
+            sections.append(("لیسکو سے رجوع",
+                             "    میں نے پہلے لیسکو سے رجوع کیا، بتاریخ ____________ (شکایت نمبر ____________)۔"))
+        sections += [
+            ("درخواستیں" if lesco else "درخواستیں — لیسکو کو ان پر عمل کی ہدایت دی جائے", _requests(over, violations, lang)),
+            ("منسلکات", _attachments(lang, department, meter_photo, earlier_bills)),
+        ]
+        closing = ("براہِ کرم کنزیومر سروس مینول میں مقررہ مدت کے اندر تحریری جواب دیا جائے۔ مسئلہ حل نہ ہونے پر میں "
+                   "نیپرا سے رجوع کر سکتا/سکتی ہوں۔\n\n" if lesco else "")
+        closing += f"نیازمند،\n    {signer}\n    رابطہ نمبر: {contact}"
+        footer = (f"بل ساہی کی مدد سے تیار کردہ{f'، نیپرا ٹیرف نوٹیفکیشن {sro}' if sro else ''}۔ رقوم تخمینی ہیں۔ "
+                  f"یہ قانونی مشورہ نہیں اور کسی پر فراڈ کا الزام نہیں لگاتا۔")
+        date_line = f"تاریخ: {fmt_date_ur(today)}"
 
-    if warnings:
-        parts.append("\n3.  ALSO DRAWN TO YOUR ATTENTION")
-        for n, c in enumerate(warnings, 1):
-            parts.append(f"  3.{n}  {c.title}: {c.summary}")
-
-    parts.append("\n4.  AMOUNT INVOLVED\n" + _money_block_en(over) + "\n")
-
-    parts.append("5.  RELIEF SOUGHT")
-    n = 0
-    for c in violations:
-        if c.remedy:
-            n += 1
-            parts.append(f"    ({chr(96 + n)}) {c.remedy}")
-    n += 1
-    parts.append(f"    ({chr(96 + n)}) That the excess amount of {_rs(over.total_pkr)} be credited to my account "
-                 f"or refunded, and a corrected bill be issued." if over.total_pkr > 0 else
-                 f"    ({chr(96 + n)}) That a corrected bill be issued in accordance with the notified tariff and the "
-                 f"Consumer Service Manual.")
-    n += 1
-    parts.append(f"    ({chr(96 + n)}) That the record of my consumer category be corrected so that future bills are "
-                 f"raised at the correct rates.")
-    parts.append(
-        "\nI request a written reply within the period prescribed in the Consumer Service Manual. If the matter is "
-        "not resolved, I will file a complaint with NEPRA's consumer complaint forum, enclosing this letter and the "
-        "company's reply.\n"
-    )
-    parts.append("6.  DOCUMENTS ATTACHED\n"
-                 "    (1) Copy of the bill complained of\n"
-                 "    (2) Photograph of the meter taken by the consumer\n"
-                 "    (3) Previous bills / billing history available to the consumer\n")
-    parts.append(f"Yours faithfully,\n\n    {signer}\n    {address}\n    Contact: {contact}\n")
-    parts.append(f"Prepared with BillSahi — tariff configuration: {tariff_label} ({tariff_note}).\n{NOT_LEGAL_ADVICE_EN}")
-    return "\n".join(parts)
-
-
-def _lesco_urdu(bill, report, violations, warnings, over, tariff_label, id_ur, today_ur, signer, contact,
-                address, ref) -> str:
-    parts: list[str] = []
-    from ..reference import complaint_addressee_ur
-    ur_addressee = complaint_addressee_ur(bill.sub_division)
-    ur_note = (f"\n    (سب ڈویژن، جیسا کہ بل پر درج ہے: {bill.sub_division})" if bill.sub_division else "")
-    parts.append(f"بخدمت\n    {ur_addressee}\n    لاہور الیکٹرک سپلائی کمپنی (لیسکو){ur_note}\n")
-    parts.append(f"تاریخ: {today_ur}\n")
-    parts.append(f"موضوع: بجلی کے بل کے خلاف شکایت — ریفرنس نمبر {_ur_digits(ref)}، بلنگ ماہ {bill.billing_month or '________'}\n")
-    parts.append("جنابِ عالی،")
-    parts.append(
-        "گزارش ہے کہ مندرجہ ذیل کنکشن پر جاری کردہ بجلی کے بل کے خلاف شکایت درج کروانا چاہتا/چاہتی ہوں۔ بل کا جائزہ "
-        "نیپرا (NEPRA) کے اپنے اصولوں کے مطابق لیا گیا، جس میں درج ذیل ممکنہ خلاف ورزیاں بل کی ظاہری حالت ہی میں "
-        "دکھائی دیتی ہیں۔ استدعا ہے کہ بل درست کیا جائے اور اضافی رقم ایڈجسٹ کی جائے۔\n"
-    )
-    parts.append("۱۔ کنکشن کی تفصیل\n" + id_ur + "\n")
-    parts.append("۲۔ ممکنہ خلاف ورزیاں، اصول اور ثبوت کے ساتھ")
-    if violations:
-        for n, c in enumerate(violations, 1):
-            parts.append(f"\n  ۲۔{_ur_digits(str(n))} {c.title_ur} — {CLAUSE_UR.get(c.id, c.rule.clause)}")
-            parts.append(f"       پایا گیا: {_ur_digits(c.summary_ur)}")
-            ev = _evidence_lines_ur(c)
-            if ev:
-                parts.append("       ثبوت:\n" + ev)
-            if c.overcharge_pkr > 0:
-                parts.append(f"       اس سے منسوب رقم: {_rs_ur(c.overcharge_pkr)}")
-    else:
-        parts.append("  خودکار جانچ میں کوئی خلاف ورزی سامنے نہیں آئی؛ یہ شکایت منسلکہ ریڈنگز اور دستاویزات کی بنیاد پر درج کی جا رہی ہے۔\n")
-
-    if warnings:
-        parts.append("\n۳۔ مزید قابلِ توجہ")
-        for n, c in enumerate(warnings, 1):
-            parts.append(f"  ۳۔{_ur_digits(str(n))} {c.title_ur}: {_ur_digits(c.summary_ur)}")
-
-    parts.append("\n۴۔ شاملِ رقم\n" + _money_block_ur(over) + "\n")
-
-    parts.append("۵۔ مطالبات")
-    roman_ur = ["الف", "ب", "ج", "د", "ہ", "و"]
-    n = 0
-    for c in violations:
-        if c.remedy_ur:
-            parts.append(f"    ({roman_ur[min(n, 5)]}) {_ur_digits(c.remedy_ur)}")
-            n += 1
-    if over.total_pkr > 0:
-        parts.append(f"    ({roman_ur[min(n, 5)]}) کہ {_rs_ur(over.total_pkr)} کی اضافی رقم میرے کھاتے میں جمع کی جائے "
-                     f"یا واپس کی جائے اور درست بل جاری کیا جائے۔")
-    else:
-        parts.append(f"    ({roman_ur[min(n, 5)]}) کہ نوٹیفائیڈ ٹیرف اور کنزیومر سروس مینول کے مطابق درست بل جاری کیا جائے۔")
-    n += 1
-    parts.append(f"    ({roman_ur[min(n, 5)]}) کہ میرے صارف کی کیٹیگری کا ریکارڈ درست کیا جائے تاکہ آئندہ بل درست نرخوں پر بنیں۔")
-    parts.append(
-        "\nاستدعا ہے کہ کنزیومر سروس مینول میں مقررہ مدت کے اندر تحریری جواب دیا جائے۔ اگر معاملہ حل نہ ہوا تو میں یہی "
-        "خط اور کمپنی کا جواب منسلک کر کے نیپرا کے کنزیومر شکایت فورم میں شکایت درج کراؤں گا/کراؤں گی۔\n"
-    )
-    parts.append("۶۔ منسلکہ دستاویزات\n"
-                 "    (۱) زیرِ شکایت بل کی نقل\n"
-                 "    (۲) صارف کی جانب سے لی گئی میٹر کی تصویر\n"
-                 "    (۳) دستیاب سابقہ بل / بلنگ کا ریکارڈ\n")
-    parts.append(f"آپ کا/آپ کی،\n\n    {signer}\n    {address}\n    رابطہ نمبر: {_ur_digits(contact)}\n")
-    parts.append(f"بل ساہی کی مدد سے تیار کردہ — ٹیرف ترتیب: {tariff_label}۔\n{NOT_LEGAL_ADVICE_UR}")
-    return "\n".join(parts)
-
-
-# --------------------------------------------------------------------------
-def _nepra_english(bill, report, violations, warnings, over, tariff_label, tariff_note, id_en, today,
-                   signer, contact, address, ref) -> str:
-    parts: list[str] = []
-    parts.append("To\n    The Registrar / Consumer Complaints\n    National Electric Power Regulatory Authority "
-                 "(NEPRA)\n")
-    parts.append(f"Date: {today}\n")
-    parts.append(f"Subject: Complaint against LESCO regarding excess billing — reference number {ref}, "
-                 f"billing month {bill.billing_month or '________'}\n")
-    parts.append("Respected Sir/Madam,")
-    parts.append(
-        "The complainant holds the domestic connection detailed below, served by LESCO. The bill for the month stated "
-        "was raised in a manner that appears to violate the notified tariff terms and the Consumer Service Manual. "
-        "The matter is being placed before the Authority on the following facts.\n"
-    )
-    parts.append("1.  COMPLAINANT AND CONNECTION\n" + id_en + "\n")
-    parts.append("2.  PROVISIONS INVOKED AND FACTS")
-    if violations:
-        for n, c in enumerate(violations, 1):
-            parts.append(f"\n  2.{n}  {c.rule.clause} ({c.rule.source})")
-            parts.append(f"       Provision: {c.rule.text}")
-            parts.append(f"       Facts: {c.summary}")
-            ev = _evidence_lines_en(c)
-            if ev:
-                parts.append("       Evidence:\n" + ev)
-            if c.overcharge_pkr > 0:
-                parts.append(f"       Loss claimed under this head: {_rs(c.overcharge_pkr)} — {c.overcharge_basis}")
-    else:
-        parts.append("  The complaint rests on the readings and documents enclosed; the specific provisions are "
-                     "those set out in the Consumer Service Manual and the notified tariff terms.\n")
-    parts.append("\n3.  LOSS CLAIMED\n" + _money_block_en(over) + "\n")
-    parts.append(
-        "4.  PREVIOUS APPROACH TO THE COMPANY\n"
-        "    The complainant approached LESCO first, as required. A copy of that complaint, and of the company's "
-        "reply or the proof that no reply was received, is attached.\n"
-    )
-    parts.append("5.  RELIEF SOUGHT FROM THE AUTHORITY\n"
-                 "    (a) Direction to LESCO to re-issue the bill in accordance with the notified tariff and the "
-                 "Consumer Service Manual;\n"
-                 f"    (b) Refund or adjustment of {_rs(over.total_pkr)} excess charged;\n"
-                 "    (c) Correction of the consumer's category record for subsequent billing months.\n"
-                 if over.total_pkr > 0 else
-                 "5.  RELIEF SOUGHT FROM THE AUTHORITY\n"
-                 "    (a) Direction to LESCO to re-issue the bill in accordance with the notified tariff and the "
-                 "Consumer Service Manual;\n"
-                 "    (b) Correction of the consumer's category record for subsequent billing months.\n")
-    parts.append("6.  ANNEXURES\n"
-                 "    (1) Copy of the bill complained of\n"
-                 "    (2) Copy of the complaint filed with LESCO and its acknowledgement\n"
-                 "    (3) Company's reply, if any\n"
-                 "    (4) Photograph of the meter and previous bills\n")
-    parts.append(f"Yours faithfully,\n\n    {signer}\n    {address}\n    Contact: {contact}\n")
-    parts.append(f"Prepared with BillSahi — tariff configuration: {tariff_label} ({tariff_note}).\n{NOT_LEGAL_ADVICE_EN}")
-    return "\n".join(parts)
-
-
-def _nepra_urdu(bill, report, violations, warnings, over, tariff_label, id_ur, today_ur, signer, contact,
-                address, ref) -> str:
-    parts: list[str] = []
-    parts.append("بخدمت جناب رجسٹرار / کنزیومر شکایات\n    نیشنل الیکٹرک پاور ریگولیٹری اتھارٹی (نیپرا)\n")
-    parts.append(f"تاریخ: {today_ur}\n")
-    parts.append(f"موضوع: لیسکو کے خلاف زیادہ بلنگ کی شکایت — ریفرنس نمبر {_ur_digits(ref)}، "
-                 f"بلنگ ماہ {bill.billing_month or '________'}\n")
-    parts.append("جنابِ عالی،")
-    parts.append(
-        "گزارش ہے کہ گزارش دہندہ کے پاس لیسکو کا گھریلو کنکشن ہے، جس کی تفصیل ذیل میں درج ہے۔ زیرِ بحث مہینے کا بل "
-        "ایسے طریقے سے بنایا گیا ہے جو نوٹیفائیڈ ٹیرف کی شرائط اور کنزیومر سروس مینول کی خلاف ورزی معلوم ہوتا ہے۔ "
-        "معاملہ مندرجہ ذیل حقائق کی بنیاد پر اتھارٹی کی خدمت میں پیش کیا جا رہا ہے۔\n"
-    )
-    parts.append("۱۔ گزارش دہندہ اور کنکشن کی تفصیل\n" + id_ur + "\n")
-    parts.append("۲۔ متعلقہ شقیں اور حقائق")
-    if violations:
-        for n, c in enumerate(violations, 1):
-            parts.append(f"\n  ۲۔{_ur_digits(str(n))} {CLAUSE_UR.get(c.id, c.rule.clause)}")
-            parts.append(f"       حقائق: {_ur_digits(c.summary_ur)}")
-            ev = _evidence_lines_ur(c)
-            if ev:
-                parts.append("       ثبوت:\n" + ev)
-            if c.overcharge_pkr > 0:
-                parts.append(f"       اس مد میں دعویٰ کی گئی رقم: {_rs_ur(c.overcharge_pkr)}")
-    else:
-        parts.append("  شکایت منسلکہ ریڈنگز اور دستاویزات پر مبنی ہے؛ متعلقہ شقیں کنزیومر سروس مینول اور نوٹیفائیڈ "
-                     "ٹیرف کی شرائط میں درج ہیں۔\n")
-    parts.append("\n۳۔ دعویٰ کی گئی رقم\n" + _money_block_ur(over) + "\n")
-    parts.append(
-        "۴۔ کمپنی سے رجوع\n"
-        "    گزارش دہندہ نے سب سے پہلے لیسکو سے رجوع کیا، جیسا کہ لازمی ہے۔ اس شکایت کی نقل، اور کمپنی کے جواب یا "
-        "جواب نہ ملنے کا ثبوت، منسلک ہے۔\n"
-    )
-    if over.total_pkr > 0:
-        parts.append(
-            "۵۔ اتھارٹی سے استدعا\n"
-            "    (الف) لیسکو کو ہدایت دی جائے کہ بل نوٹیفائیڈ ٹیرف اور کنزیومر سروس مینول کے مطابق دوبارہ جاری کرے؛\n"
-            f"    (ب) {_rs_ur(over.total_pkr)} کی اضافی رقم کی واپسی یا کھاتے میں ایڈجسٹمنٹ؛\n"
-            "    (ج) آئندہ مہینوں کے لیے صارف کی کیٹیگری کا ریکارڈ درست کیا جائے۔\n"
-        )
-    else:
-        parts.append(
-            "۵۔ اتھارٹی سے استدعا\n"
-            "    (الف) لیسکو کو ہدایت دی جائے کہ بل نوٹیفائیڈ ٹیرف اور کنزیومر سروس مینول کے مطابق دوبارہ جاری کرے؛\n"
-            "    (ب) آئندہ مہینوں کے لیے صارف کی کیٹیگری کا ریکارڈ درست کیا جائے۔\n"
-        )
-    parts.append("۶۔ منسلکات\n"
-                 "    (۱) زیرِ شکایت بل کی نقل\n"
-                 "    (۲) لیسکو میں درج کرائی گئی شکایت کی نقل اور رسید\n"
-                 "    (۳) کمپنی کا جواب، اگر موصول ہوا ہو\n"
-                 "    (۴) میٹر کی تصویر اور سابقہ بل\n")
-    parts.append(f"آپ کا/آپ کی،\n\n    {signer}\n    {address}\n    رابطہ نمبر: {_ur_digits(contact)}\n")
-    parts.append(f"بل ساہی کی مدد سے تیار کردہ — ٹیرف ترتیب: {tariff_label}۔\n{NOT_LEGAL_ADVICE_UR}")
-    return "\n".join(parts)
+    return "\n\n".join([to, date_line, subject, f"{greeting}\n{opening}", _number(sections), closing, footer])

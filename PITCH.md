@@ -21,10 +21,10 @@ why.
 ## What judges at a hackathon actually reward
 
 1. **Does it actually work?** — You win this outright. You have a working product.
-2. **Is it technically hard?** — Deterministic rule engine, dated tariff config, auditable money, 182
+2. **Is it technically hard?** — Deterministic rule engine, dated tariff config, auditable money, 234
    tests. You are not wrapping an API call in a text box.
 3. **Does it matter to real people?** — Money back to households who can least afford the loss.
-4. **Do you know its limits?** — Saying "this is reconstructed, not validated" makes judges trust
+4. **Do you know its limits?** — Saying "our test cases are reconstructed, not validated by NEPRA" makes judges trust
    everything else you said.
 
 Most teams fail on 1 and 4. You are strong on both. So: **show it working, and be brutally honest
@@ -38,12 +38,12 @@ Rehearse until you are not reading. Timings matter — run it with a stopwatch.
 
 ### 0:00 — The problem, in one person's terms (20 seconds)
 
-> "Rukhsana Bibi lives in Kot Lakhpat. She uses about forty-five units a month on a lifeline connection —
+> "Imagine a family in Kot Lakhpat — call her Rukhsana Bibi; she is one of our made-up samples. She uses about forty-five units a month on a lifeline connection —
 > the cheapest rate there is. Last month the meter reader came late, and her bill arrived at more than
 > twice the correct rate. She has no way of knowing that. Every month, millions of households across
 > Pakistan pay a bill they have no way to check."
 
-*Why this works: a named person, a real number, and it takes twenty seconds. Do not say "Pakistan's
+*Why this works: one person, one number, and it takes twenty seconds. Always say she is made up. Do not say "Pakistan's
 energy sector faces significant challenges."*
 
 ### 0:20 — Why it is worse than it sounds (20 seconds)
@@ -69,18 +69,19 @@ energy sector faces significant challenges."*
 
 Turn to the screen. Do not narrate what you are about to click — just do it and speak in short sentences.
 
-> "This is a real LESCO bill. Thirty-four days between readings, two hundred and twelve units."
+> "This is a made-up sample bill. Thirty-four days between readings, two hundred and twelve units."
 
 *Tap. Verdict appears.*
 
-> "Three rules broken. Six thousand seven hundred and thirty rupees. And here's the part we'd defend
-> hardest —"
+> "One late meter reading caused three problems on this bill. Possible overcharge: five thousand four
+> hundred and twenty-four rupees. And here's the part we'd defend hardest —"
 
 *Open "How was this worked out?"*
 
-> "— every rupee is a line you can check against the bill in your hand. Thirteen hundred for the extra
-> days. Nine hundred for the slab they pushed her into. Four and a half thousand for charging her in the
-> wrong category. They add up exactly. We never count the same rupee twice."
+> "— every rupee is a line you can check against the bill in your hand. Nine hundred and
+> thirty-nine for the more expensive slab. Four thousand four hundred and eighty-five for the wrong
+> category. The extra-day units, thirteen hundred and six rupees, belong on the next bill. So we show them
+> separately, and we don't claim them."
 
 ### 2:10 — The honesty move (20 seconds) ★ this is what separates you
 
@@ -101,10 +102,9 @@ Turn to the screen. Do not narrate what you are about to click — just do it an
 
 ### 2:50 — Proof, and honest limits (20 seconds)
 
-> "A hundred and eighty-two automated tests. Nine of NEPRA's own published findings, nine agreements
-> — and we'll tell you those twelve are reconstructed from their findings, not transcribed decisions, so
-> what they prove is that the rules are implemented correctly. Collecting the actual decisions is
-> tomorrow's work, and we'll report whatever number we get."
+> "234 automated tests pass. Nine of our cases are reconstructed from patterns in NEPRA's published
+> findings. We wrote them ourselves, so they show our rules work as intended. NEPRA has not validated
+> this. Testing against actual decisions is planned."
 
 ### 3:10 — Close (10 seconds)
 
@@ -146,14 +146,14 @@ Then immediately show the demo. Sixty seconds is enough *because* the product wo
 1. **Before you present:** open the app, run the first sample bill once so the screen is warm, then go
    back to the start screen.
 2. **Use a sample bill, not your own photo.** Wi-Fi and phone cameras fail on stage. The samples are
-   generated from the same tariff config the engine uses — say so if asked.
+   made up, and generated from the same tariff config the engine uses. Say so.
 3. **Have a screenshot of the verdict card open in a background tab.** If the demo dies, you switch to
    it and keep talking without pausing.
 4. **Show the Urdu complaint.** It is the single most memorable thing you have. Judges will remember the
    Urdu on screen.
 5. **Do not click through every check.** Three flags, one expanded calculation, the clean bill, the
    complaint. That's it.
-6. **Say the rupee number out loud.** "Six thousand seven hundred and thirty rupees." Numbers spoken
+6. **Say the rupee number out loud.** "Five thousand four hundred and twenty-four rupees." Numbers spoken
    aloud land; numbers on a slide do not.
 
 ---
@@ -163,7 +163,7 @@ Then immediately show the demo. Sixty seconds is enough *because* the product wo
 **"Isn't this just ChatGPT reading a bill?"**
 > "ChatGPT would give you an opinion you can't test and can't put in front of NEPRA. Our engine is
 > deterministic — same bill, same verdict, same rupees, every time — and every flag names a clause.
-> There are a hundred and eighty-two tests. The AI does one job: transcription, with a confidence score
+> There are 234 tests. The AI does one job: transcription, with a confidence score
 > on every field. Below seventy-five percent confidence, we don't issue a verdict — we ask the household
 > to confirm."
 
@@ -180,9 +180,17 @@ Then immediately show the demo. Sixty seconds is enough *because* the product wo
 > household's decision."
 
 **"LESCO will ignore it."**
-> "Individually, maybe. But structured complaints that name a clause are what NEPRA's process is built
-> to act on — and repeat complaints citing the same clause in the same subdivision are exactly what
-> triggered NEPRA's excessive-billing inquiry in the first place."
+> "Individually, maybe. But the household can then take the same evidence to NEPRA, and we draft that
+> letter too. NEPRA held an inquiry after consumers complained of excessive and wrong bills in July and
+> August 2023."
+
+Source: <https://www.dawn.com/news/amp/1795120>
+
+**"How big is the problem?"**
+> "In July 2026, audit officials told a Public Accounts Committee panel that LESCO accounted for Rs 45bn of
+> DISCO overbilling. Officials also said affected consumers had been refunded."
+
+Sources: <https://tribune.com.pk/story/2619943> and <https://www.thenews.pk/print/1427993>
 
 **"What if the AI misreads the bill?"**
 > "Then the rules would give a wrong answer, which is exactly why the model isn't trusted. Low-confidence
@@ -222,7 +230,7 @@ what you've proved. You have already built honesty into your product — build i
 | Reading from slides | Talk to the judges; the demo is your visual |
 | Spending 3 of 5 minutes on the problem | 40 seconds on the problem, then the demo |
 | "It uses AI and machine learning to leverage…" | Say what it does in plain words, then say why AI is kept away from the judgement |
-| Overclaiming the 9/9 number | Volunteer the limitation before they find it. It converts a weakness into your strongest credibility |
+| Presenting the 9 reconstructed cases as NEPRA agreement | Volunteer the limitation before they find it. It converts a weakness into your strongest credibility |
 | Demo that depends on live internet or a phone camera | Use the built-in sample bills |
 | All four of you talking | One presenter, one demo driver, one on technical Q&A, one on impact — decide now |
 | Running over time | Rehearse with a stopwatch and cut until you're 20 seconds under |
@@ -247,7 +255,7 @@ Whoever is not speaking stands where the judges can see them, looking at the jud
 
 - [ ] Rehearse the full pitch **out loud, standing up, with a stopwatch** — three times minimum
 - [ ] Run the demo on the actual laptop and the actual projector cable if you can
-- [ ] `PYTHONPATH=backend python -m pytest backend/tests -q` → **198 passed**. Say this number once.
+- [ ] `PYTHONPATH=backend python -m pytest backend/tests -q` → **234 passed**. Say this number once.
 - [ ] Charge the laptop, bring the charger, bring a HDMI/USB-C adapter
 - [ ] Screenshot of the verdict card saved to the desktop as backup
 - [ ] Everyone can say the one line: *AI reads the bill. Rules make the decision.*
@@ -257,8 +265,7 @@ Whoever is not speaking stands where the judges can see them, looking at the jud
 ## The thirty-second version, for hallway conversations
 
 > "We built BillSahi — you photograph your LESCO electricity bill and it checks it against NEPRA's own
-> rules. It shows you exactly which rule was broken, shows the evidence, works out how many rupees you
-> were overcharged, and writes the complaint in Urdu and English. AI reads the bill; the rules make the
+> rules. It shows you which rule may have been broken, shows the evidence, works out the possible overcharge in rupees, and writes the complaint in Urdu and English. AI reads the bill; the rules make the
 > decision. It's working — want to see it?"
 
 That last question is the whole trick. You have something that works. **Show it to people.**

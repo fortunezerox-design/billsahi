@@ -212,6 +212,8 @@ class CheckResult(BaseModel):
     overcharge_basis: str = ""
     remedy: str = ""
     remedy_ur: str = ""
+    request: str = ""             # the same point, worded as a request to the company (letters)
+    request_ur: str = ""
     confidence: Confidence = "high"
     contributes_to_claim: bool = False
 
@@ -220,6 +222,7 @@ class MoneyLine(BaseModel):
     label: str
     amount: float
     note: str = ""
+    label_ur: str = ""
 
 
 class BillBreakdown(BaseModel):
@@ -235,7 +238,10 @@ class BillBreakdown(BaseModel):
 
 class Overcharge(BaseModel):
     currency: str = "PKR"
-    total_pkr: float = 0.0
+    total_pkr: float = 0.0            # possible overcharge: slab + category + other corrections
+    next_bill_pkr: float = 0.0        # extra-day units: they belong on the next bill, never claimed
+    next_bill_units: float = 0.0
+    unexplained_pkr: float = 0.0      # printed bill minus our rebuild; shown, never claimed
     is_estimate: bool = True
     confidence: Confidence = "medium"
     basis: str = ""
@@ -329,6 +335,10 @@ class ComplaintRequest(BaseModel):
     complainant_name: Optional[str] = None
     complainant_contact: Optional[str] = None
     complainant_address: Optional[str] = None
+    confidence: Optional[FieldConfidence] = None
+    confirmed: list[str] = Field(default_factory=list)
+    meter_photo_supplied: bool = False
+    earlier_bills_supplied: bool = False
 
 
 class ComplaintDocument(BaseModel):

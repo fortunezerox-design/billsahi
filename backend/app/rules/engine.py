@@ -20,8 +20,9 @@ nothing is lost:
     4. reading evidence-> units corrected to what the meter actually shows
     5. average billing -> units corrected to the CSM 4.3.1 average
 
-The claim is the printed current-month charges minus the corrected bill, with
-arrears, instalments and late-payment surcharges removed from both sides.
+The possible overcharge is corrections 2 to 5 only. Correction 1 is reported
+separately: extra-day units belong on the next bill, so they are never claimed.
+Arrears, instalments and late-payment surcharges are removed from both sides.
 """
 
 from __future__ import annotations
@@ -31,6 +32,7 @@ import uuid
 from datetime import date
 from typing import Optional
 
+from ..formatting import whole
 from ..privacy import masking
 from ..schemas import (
     AuditReport,
@@ -48,7 +50,7 @@ from ..schemas import (
 )
 from ..tariff.loader import TariffConfig, load_tariff
 from . import money
-from .checks import ALL_CHECKS, CheckInput
+from .checks import ALL_CHECKS, CheckInput, _ur_category
 
 ENGINE_VERSION = "1.0.0"
 CONFIDENCE_THRESHOLD = 0.75
@@ -135,7 +137,19 @@ def _csm_average_units(bill: BillData) -> tuple[Optional[float], str]:
 
 
 def _fmt(v: float) -> str:
-    return f"Rs {v:,.0f}"
+    return f"Rs {v:,.2f}"
+
+
+def _whole_unit_labels(breakdown: Optional[BillBreakdown]) -> Optional[BillBreakdown]:
+    """Show units as whole numbers in the working. The amounts are untouched."""
+    if breakdown is None or float(breakdown.units).is_integer():
+        return breakdown
+    lines = [
+        line.model_copy(update={"label": re.sub(r"\d+\.\d+(?= units| x Rs)", lambda m: whole(float(m.group())), line.label)})
+        for line in breakdown.lines
+    ]
+    note = f"Units are shown as whole numbers; the calculation uses {breakdown.units:g}."
+    return breakdown.model_copy(update={"lines": lines, "notes": breakdown.notes + [note]})
 
 
 def _parse_history_key(label: str) -> Optional[tuple[int, int]]:
@@ -197,8 +211,8 @@ def audit(
     tariff: Optional[TariffConfig] = None,
 ) -> AuditReport:
     tariff = tariff or load_tariff()
-    conf = (confidence.values if confidence else {}) or {}
     confirmed = set(confirmed or [])
+    conf = dict((confidence.values if confidence else {}) or {})
 
     # a bill that prints twelve months of history also carries the last six
     if bill.units_history_last6 is None or bill.previous_year_same_month_units is None:
@@ -208,8 +222,11 @@ def audit(
             updates["units_history_last6"] = derived_last6
         if bill.previous_year_same_month_units is None and derived_same_month is not None:
             updates["previous_year_same_month_units"] = derived_same_month
+            if "units_history_12m" in conf:      # only as reliable as the table it came from
+                conf["previous_year_same_month_units"] = conf["units_history_12m"]
         if updates:
             bill = bill.model_copy(update=updates)
+    conf.update({field: 1.0 for field in confirmed})
 
     def c(field: str) -> float:
         if field in confirmed:
@@ -281,13 +298,10 @@ def audit(
             delta = round(max(0.0, running - after.total), 2)
             attributed["billing_period"] = (
                 delta,
-                f"{cur_units:g} units over {billing_days} days prorated to {prorated_units:.0f} units, "
+                f"{cur_units:.0f} units over {billing_days} days prorated to {prorated_units:.0f} units, "
                 f"still charged in the slab that was billed — the charge for the {billing_days - tariff.legal_max_billing_days} "
                 f"extra days",
             )
-            if delta > 0:
-                steps.append(MoneyLine(label=f"Extra days in the billing cycle ({billing_days} days against 30)",
-                                       amount=delta, note="billing period rule"))
             running = min(running, after.total)
             cur_units = prorated_units
 
@@ -302,6 +316,7 @@ def audit(
                     f"pushed it over" if boundary else "units moved back to the correct slab",
                 )
                 steps.append(MoneyLine(label="Pushed into a more expensive slab by the extra days",
+                                       label_ur="اضافی دنوں کی وجہ سے مہنگا سلیب",
                                        amount=delta2, note="slab application rule"))
             running = min(running, after2.total)
             corrected_breakdown = after2
@@ -314,13 +329,14 @@ def audit(
             delta3 = round(max(0.0, running - after3.total), 2)
             attributed["protected_lifeline_status"] = (
                 delta3,
-                f"{cur_units:g} units rebilled at {money.category_name(entitled, tariff)} rates instead of "
+                f"{cur_units:.0f} units rebilled at {money.category_name(entitled, tariff)} rates instead of "
                 f"{money.category_name(cur_cat, tariff)}",
             )
             if delta3 > 0:
                 steps.append(MoneyLine(
                     label=f"Wrong consumer category — {money.category_name(cur_cat, tariff)} charged instead of "
                           f"{money.category_name(entitled, tariff)}",
+                    label_ur=f"غلط کیٹیگری — {_ur_category(entitled)} کے بجائے {_ur_category(cur_cat)} نرخ",
                     amount=delta3, note="protected / lifeline classification rule"))
             running = min(running, after3.total)
             cur_cat = entitled
@@ -332,7 +348,7 @@ def audit(
         if user_units is not None and bill.user_meter_reading is not None and (
                 bill.meter_reading_current is None
                 or float(bill.user_meter_reading) < float(bill.meter_reading_current) - 1.0):
-            candidates.append((user_units, "advance_reading", "your own dated photograph of the meter"))
+            candidates.append((user_units, "advance_reading", "your own meter reading"))
         if candidates:
             best = min(candidates, key=lambda x: x[0])
             if best[0] < cur_units - 0.5:
@@ -340,14 +356,15 @@ def audit(
                 delta4 = round(max(0.0, running - after4.total), 2)
                 attributed[best[1]] = (
                     delta4,
-                    f"units corrected from {cur_units:g} to {best[0]:g} on the evidence of {best[2]}",
+                    f"units corrected from {cur_units:.0f} to {best[0]:.0f} on the evidence of {best[2]}",
                 )
                 other = [c2 for c2 in candidates if c2[1] != best[1]]
                 note = "meter reading evidence"
                 if other:
                     note += f"; supported by {other[0][2]}"
                 if delta4 > 0:
-                    steps.append(MoneyLine(label=f"Units the meter never recorded — corrected to {best[0]:g}",
+                    steps.append(MoneyLine(label=f"Units the meter never recorded — corrected to {best[0]:.0f}",
+                                           label_ur=f"وہ یونٹس جو میٹر پر درج نہیں — درست یونٹس {best[0]:.0f}",
                                            amount=delta4, note=note))
                 running = min(running, after4.total)
                 cur_units = best[0]
@@ -364,10 +381,11 @@ def audit(
                 delta5 = round(max(0.0, running - after5.total), 2)
                 attributed["average_billing"] = (
                     delta5,
-                    f"estimated {cur_units:g} units replaced by {avg_units:g} units — {avg_basis}",
+                    f"estimated {cur_units:.0f} units replaced by {avg_units:.0f} units — {avg_basis}",
                 )
                 if delta5 > 0:
-                    steps.append(MoneyLine(label=f"Estimated billing replaced by the CSM 4.3.1 average of {avg_units:g} units",
+                    steps.append(MoneyLine(label=f"Estimated billing replaced by the CSM 4.3.1 average of {avg_units:.0f} units",
+                                           label_ur=f"تخمینی بلنگ کی جگہ {avg_units:.0f} یونٹس کی اوسط",
                                            amount=delta5, note="average billing rule"))
                 running = min(running, after5.total)
                 cur_units = avg_units
@@ -378,7 +396,7 @@ def audit(
                 attributed["average_billing"] = (
                     0.0,
                     f"no separate amount is claimed under this head: the units charged were already reduced to "
-                    f"{cur_units:g} on stronger evidence, which is below the CSM 4.3.1 average of {avg_units:g} units",
+                    f"{cur_units:.0f} on stronger evidence, which is below the CSM 4.3.1 average of {avg_units:.0f} units",
                 )
             else:
                 attributed["average_billing"] = (
@@ -394,7 +412,7 @@ def audit(
                 excess = float(units_billed) - expected
                 attributed["bill_arithmetic"] = (
                     0.0,
-                    f"{excess:g} units on the bill are not supported by the two readings printed on it "
+                    f"{excess:.0f} units on the bill are not supported by the two readings printed on it "
                     f"(already reflected in the corrections above where the same units were counted)",
                 )
     else:
@@ -429,6 +447,7 @@ def audit(
             )
 
     # --- assemble the overcharge -------------------------------------------
+    unexplained = 0.0
     attributed_total = round(sum(v[0] for v in attributed.values()), 2)
     if not reconstruction_ok:
         attributed = {k: (0.0, v[1]) for k, v in attributed.items()}
@@ -447,15 +466,11 @@ def audit(
         residual = round(total_over - attributed_total, 2)
         if abs(residual) >= 1.0:
             if residual > 0:
-                steps.append(MoneyLine(
-                    label="Difference between the printed bill and the reconstructed charges",
-                    amount=residual,
-                    note="rounding, or a charge printed on the bill that this reconstruction does not model — "
-                         "itemise it with LESCO before claiming",
-                ))
+                unexplained = residual
             else:
                 steps.append(MoneyLine(
                     label="Printed charges are lower than this reconstruction of the same bill",
+                    label_ur="بل پر درج رقم ہمارے حساب سے کم ہے",
                     amount=residual,
                     note="the claim is limited to what was actually charged — the corrections above are reduced "
                          "by this amount",
@@ -492,15 +507,31 @@ def audit(
         attributed = {k: (0.0, v[1]) for k, v in attributed.items()}
         steps = []
         attributed_total = 0.0
+        unexplained = 0.0
+
+    # --- split it: extra-day units belong on the next bill and are not claimed --
+    next_bill = round(min(attributed.get("billing_period", (0.0, ""))[0], total_over), 2)
+    corrections = round(sum(v[0] for k, v in attributed.items() if k != "billing_period"), 2)
+    claim = round(max(0.0, min(corrections, total_over - next_bill)), 2)
+    claim_note = ""
+    if 0 < claim <= tolerance:       # same noise test as above, applied to the part that is claimed
+        claim_note = (f" The remaining {_fmt(claim)} is within the accuracy of this estimate, so it is not claimed.")
+        claim = 0.0
+        attributed = {k: (v if k == "billing_period" else (0.0, v[1])) for k, v in attributed.items()}
+        steps = []
 
     if not reconstruction_ok:
         basis = reconstruction_note
     elif total_over > 0:
-        basis = (
-            " ".join(basis_bits)
-            + " Each line below is one correction applied on top of the previous one, so the lines add up to the "
-              "total without being counted twice."
-        )
+        basis = " ".join(basis_bits)
+        if next_bill > 0:
+            basis += (f" {_fmt(next_bill)} of the difference is for extra-day units. They belong on the next bill, "
+                      f"so they are not counted as overcharge.")
+        if unexplained > 0:
+            basis += f" {_fmt(unexplained)} could not be explained by any rule and is not claimed."
+        basis += claim_note
+        if claim > 0:
+            basis += " Each correction is applied on top of the previous one, so nothing is counted twice."
     else:
         basis = " ".join(basis_bits)
 
@@ -513,14 +544,17 @@ def audit(
     if reconstruction_note and not reconstruction_ok and reconstruction_note not in basis:
         basis = reconstruction_note
     overcharge = Overcharge(
-        total_pkr=round(total_over, 2),
+        total_pkr=claim,
+        next_bill_pkr=next_bill,
+        next_bill_units=round(units_billed - prorated_units, 2) if next_bill > 0 else 0.0,
+        unexplained_pkr=round(unexplained, 2),
         is_estimate=True,
         confidence=money_confidence if total_over > 0 else "low",
         basis=basis,
         steps=steps,
         printed_total=round(printed_total, 2) if printed_total is not None else None,
         corrected_total=round(corrected_total, 2) if corrected_total is not None else None,
-        corrected_breakdown=corrected_breakdown,
+        corrected_breakdown=_whole_unit_labels(corrected_breakdown),
     )
 
     # --- run the checks -----------------------------------------------------
@@ -554,7 +588,12 @@ def audit(
     else:
         verdict = Verdict.NO_VIOLATION_FOUND
 
-    headline, headline_ur = _headline(verdict, len(violations), total_over, needs_data, bill)
+    # one long cycle that caused both the slab problem and the category problem
+    late_reading_chain = (
+        {r.id for r in violations} == {"billing_period", "slab_jump", "protected_lifeline_status"}
+        and entitled == "protected" and prorated_units is not None and prorated_units <= 200 < units_billed
+    )
+    headline, headline_ur = _headline(verdict, len(violations), claim, late_reading_chain)
 
     masked_fields: list[str] = []
     summary = BillSummary(
@@ -604,14 +643,18 @@ def audit(
     )
 
 
-def _headline(verdict: Verdict, n: int, amount: float, needs_data, bill: BillData) -> tuple[str, str]:
-    if verdict == Verdict.VIOLATION_FOUND:
-        rupee = f" about Rs {amount:,.0f}." if amount > 0 else "."
+def _headline(verdict: Verdict, n: int, amount: float, late_reading_chain: bool = False) -> tuple[str, str]:
+    if late_reading_chain:
         return (
-            f"{n} rule{'s' if n != 1 else ''} appear{'s' if n == 1 else ''} to have been broken on this bill."
-            + (f" Estimated overcharge: Rs {amount:,.0f}." if amount > 0 else ""),
-            f"اس بل پر {_ur(n)} قانونی اصول کی خلاف ورزی نظر آتی ہے۔"
-            + (f" اندازاً زیادہ وصولی: {_ur(round(amount))} روپے۔" if amount > 0 else ""),
+            "One late meter reading caused 3 problems on this bill",
+            "میٹر کی ایک تاخیر سے لی گئی ریڈنگ نے اس بل پر 3 مسائل پیدا کیے",
+        )
+    if verdict == Verdict.VIOLATION_FOUND:
+        return (
+            f"{n} possible violation{'s' if n != 1 else ''} found on this bill."
+            + (f" Possible overcharge: Rs {amount:,.0f}." if amount > 0 else ""),
+            f"اس بل پر {n} ممکنہ {'خلاف ورزی ملی' if n == 1 else 'خلاف ورزیاں ملیں'}۔"
+            + (f" ممکنہ زیادہ وصولی: {amount:,.0f} روپے۔" if amount > 0 else ""),
         )
     if verdict == Verdict.NEEDS_MORE_DATA:
         return (
@@ -623,6 +666,3 @@ def _headline(verdict: Verdict, n: int, amount: float, needs_data, bill: BillDat
         "بل ساہی جن اصولوں کی جانچ کرتا ہے، ان کی کوئی خلاف ورزی اس بل پر نہیں پائی گئی۔",
     )
 
-
-def _ur(n) -> str:
-    return str(n).translate(str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹"))

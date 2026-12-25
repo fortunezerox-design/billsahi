@@ -434,7 +434,7 @@ def read_pdf_text(content: bytes) -> ExtractionResult:
             ocr_result = None
         if ocr_result is not None and ocr_result.fields.units_billed is not None:
             ocr_result.warnings = [
-                "The PDF's text layer was hard to read, so BillSahi read the printed pages with OCR instead."
+                "The text inside this PDF was hard to read, so BillSahi read the printed page instead."
             ] + ocr_result.warnings
             return ocr_result
     return ExtractionResult(

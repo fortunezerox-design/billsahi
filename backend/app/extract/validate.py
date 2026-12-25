@@ -27,12 +27,18 @@ from datetime import date, timedelta
 from typing import Optional
 
 from .. import reference as ref_mod
+from ..formatting import fmt_date
+from ..rules.engine import FIELD_LABELS
 from ..schemas import BillData, FieldConfidence
 
 MAX_PLAUSIBLE_UNITS = 20000          # a domestic connection, generously
 MAX_PLAUSIBLE_AMOUNT = 5_000_000     # rupees, generously
 MIN_READING_GAP_DAYS = 15            # shorter than this between readings is suspicious
 MAX_READING_GAP_DAYS = 120
+
+
+def _plain(field: str) -> str:
+    return FIELD_LABELS.get(field) or {"gst": "GST"}.get(field, field.replace("_", " "))
 
 
 class Validator:
@@ -122,7 +128,7 @@ class Validator:
             days = (cur - prev).days
             if days <= 0:
                 self.warn(
-                    f"the reading dates are the wrong way round ({prev.isoformat()} to {cur.isoformat()}). "
+                    f"the reading dates are the wrong way round ({fmt_date(prev)} to {fmt_date(cur)}). "
                     f"The two dates were probably swapped or misread."
                 )
                 self.cut("reading_date_current", 0.3)
@@ -144,7 +150,7 @@ class Validator:
         for field, value in (("reading_date_current", cur), ("reading_date_previous", prev),
                              ("issue_date", b.issue_date), ("due_date", b.due_date)):
             if value and (value > today + timedelta(days=400) or value < date(2005, 1, 1)):
-                self.warn(f"The {field.replace('_', ' ')} read as {value.isoformat()}, which is not a plausible date.")
+                self.warn(f"The {_plain(field)} read as {fmt_date(value)}, which is not a plausible date.")
                 self.cut(field, 0.3)
 
         if b.issue_date and b.due_date and b.due_date < b.issue_date:
@@ -177,7 +183,7 @@ class Validator:
             if value is None:
                 continue
             if value < 0 or value > MAX_PLAUSIBLE_AMOUNT:
-                self.warn(f"The {field.replace('_', ' ')} read as {value:,.0f}, which is not a believable amount.")
+                self.warn(f"The {_plain(field)} read as Rs {value:,.2f}, which is not a believable amount.")
                 self.cut(field, 0.3)
         if b.total_payable is not None and b.energy_charges is not None:
             if float(b.energy_charges) > float(b.total_payable) + 1:
