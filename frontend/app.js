@@ -971,7 +971,21 @@ function init() {
   applyLang();
   loadSamples();
   loadAbout().then(loadRuleList);
-
+  // Gmail buttons: open in a new tab normally; if the browser blocks the
+  // pop-up (embed previews, strict settings), fall back to same-tab so the
+  // link still works instead of silently doing nothing.
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest ? e.target.closest('#emailLesco, #emailNepra') : null;
+    if (!a) return;
+    const url = a.getAttribute('href');
+    if (!url || url === '#') { e.preventDefault(); return; }
+    e.preventDefault();
+    // NOTE: no 'noopener' feature here on purpose — with noopener the
+    // returned window handle is always null, which would make every
+    // successful pop-up look blocked and yank the user out of the app.
+    const w = window.open(url, '_blank');
+    if (!w) window.location.href = url;
+  });
   $('#langToggle').addEventListener('click', () => {
     state.lang = state.lang === 'en' ? 'ur' : 'en';
     applyLang(); loadSamples(); checkBackend();
