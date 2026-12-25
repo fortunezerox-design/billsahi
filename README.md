@@ -2,17 +2,20 @@
 
 **Is your electricity bill legal? Now you can check.**
 
+**Live app: <https://billsahiapp-phi.vercel.app>**
+
 BillSahi reads a LESCO electricity bill, checks it against NEPRA's own rules, shows the evidence
 next to every finding, works out the rupees, and writes the complaint in Urdu and English — citing
 the clause, ready to send.
 
 > **AI reads the bill. Rules make the decision.**
 >
-> A language model is good at reading a messy bill photo. It is not something a household should have
-> to trust on whether they were cheated. So the model only extracts fields into a strict schema, and
-> every verdict comes from explicit rules that can be tested and explained.
+> The live app reads bill photos with neural-network OCR on our own server, so no outside AI company
+> sees the bill. AI is good at reading a messy photo, but a household should not have to trust it on
+> whether they were overcharged. So it only fills in the fields, the user confirms them, and every verdict comes from explicit rules that can be tested and explained.
 
-Built for **HackX 2026, SPADES, LUMS** by *The Mickey Mouse Clubhouse*.
+Built for **HackX 2026, SPADES, LUMS** by *The Mickey Mouse Clubhouse*: Muhammad Shafan, Syeda Abiha Shabbir,
+Muhammad Ahmad Hussain and Saim Akram. We used Claude Code to help write the code.
 
 ---
 
@@ -29,7 +32,7 @@ Deploying to Vercel instead? See **[VERCEL.md](VERCEL.md)** — the repository i
 Open <http://localhost:8000>. The app, the API and the sample bills are all served from one process.
 
 ```bash
-PYTHONPATH=backend python -m pytest backend/tests -q     # 234 tests
+PYTHONPATH=backend python -m pytest backend/tests -q     # 240 tests
 PYTHONPATH=backend python scripts/run_nepra_eval.py       # reconstructed regression cases
 ```
 
@@ -153,7 +156,7 @@ backend/app/
   privacy/          masking — name, address, reference, meter number
   data/             made-up sample bills, reconstructed regression cases
   main.py           FastAPI
-backend/tests/      234 tests
+backend/tests/      240 tests
 scripts/            sample-bill generator, regression-case runner, public/ sync
 api/index.py        Vercel entry point   ·   vercel.json   ·   public/ (what Vercel serves)
 ```
