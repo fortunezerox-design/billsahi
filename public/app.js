@@ -870,12 +870,29 @@ function emailSubjectFor(doc) {
   return ('Electricity bill complaint' + (ref ? ' — ' + ref : '') + (month ? ' — ' + month : '')).trim();
 }
 
-/** Gmail compose URL with To/Subject/Body pre-filled — opens Gmail directly. */
+/** Opens an email with To/Subject/Body filled in: Gmail on a computer, the mail app on a phone.
+ *  An Urdu letter becomes 11,000+ characters inside a link, which is too long to open reliably.
+ *  Long letters are copied to the clipboard instead, and the email asks the user to paste. */
+const MAX_MAIL_URL = 6000;
 function gmailComposeUrl(doc) {
-  return 'https://mail.google.com/mail/?view=cm&fs=1'
-    + '&to=' + encodeURIComponent(doc.recipient_email || '')
-    + '&su=' + encodeURIComponent(emailSubjectFor(doc))
-    + '&body=' + encodeURIComponent(doc.body || '');
+  const to = encodeURIComponent(doc.recipient_email || '');
+  const subject = encodeURIComponent(emailSubjectFor(doc));
+  const phone = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  const build = (body) => (phone
+    ? 'mailto:' + (doc.recipient_email || '') + '?subject=' + subject + '&body=' + encodeURIComponent(body)
+    : 'https://mail.google.com/mail/?view=cm&fs=1&to=' + to + '&su=' + subject + '&body=' + encodeURIComponent(body));
+  const full = build(doc.body || '');
+  if (full.length <= MAX_MAIL_URL) return full;
+  return build(doc.lang === 'ur' ? '[شکایت کاپی ہو چکی ہے۔ یہ لائن مٹا کر یہاں پیسٹ کریں۔]' : '[The complaint is copied. Delete this line and paste it here.]');
+}
+
+/** Copy the whole letter when an email button is tapped, so it can always be pasted. */
+function copyLetterForEmail(dept) {
+  const doc = state.emailDocs && state.emailDocs[dept];
+  if (!doc || !navigator.clipboard) return;
+  navigator.clipboard.writeText(doc.body || '').then(
+    () => toast(bi('Complaint copied. Paste it into the email if it is not already there.', 'شکایت کاپی ہو گئی۔ اگر ای میل میں موجود نہ ہو تو پیسٹ کر دیں۔')),
+    () => {});
 }
 
 function renderComplaint() {
@@ -901,7 +918,13 @@ function renderComplaint() {
     if (a) {
       const show = Boolean(d && d.recipient_email);
       a.hidden = !show;
-      if (show) { a.href = gmailComposeUrl(d); anyEmail = true; }
+      if (show) {
+        a.href = gmailComposeUrl(d);
+        a.onclick = () => copyLetterForEmail(dept);
+        anyEmail = true;
+      } else {
+        a.removeAttribute('href');
+      }
     }
   });
   const emailNote = $('#emailNote');
@@ -971,7 +994,22 @@ function init() {
   applyLang();
   loadSamples();
   loadAbout().then(loadRuleList);
-
+  // Gmail buttons: open in a new tab normally; if the browser blocks the
+  // pop-up (embed previews, strict settings), fall back to same-tab so the
+  // link still works instead of silently doing nothing.
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest ? e.target.closest('#emailLesco, #emailNepra') : null;
+    if (!a) return;
+    const url = a.getAttribute('href');
+    if (!url || url === '#') { e.preventDefault(); return; }
+    if (url.startsWith('mailto:')) return;   // phones: let the mail app open by itself
+    e.preventDefault();
+    // NOTE: no 'noopener' feature here on purpose — with noopener the
+    // returned window handle is always null, which would make every
+    // successful pop-up look blocked and yank the user out of the app.
+    const w = window.open(url, '_blank');
+    if (!w) window.location.href = url;
+  });
   $('#langToggle').addEventListener('click', () => {
     state.lang = state.lang === 'en' ? 'ur' : 'en';
     applyLang(); loadSamples(); checkBackend();

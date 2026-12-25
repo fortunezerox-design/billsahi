@@ -153,6 +153,8 @@ class BillTextParser:
         self.upper = re.sub(r"[ \t]+", " ", self.text).upper()
         self.lines = [ln.strip() for ln in self.upper.splitlines()]
         self.found: dict[str, tuple[Any, float]] = {}
+        self.meter_rows: list[tuple[float, float, float, bool]] = []
+        self.mf_table = False
 
     # -- finding a value -------------------------------------------------
     def _search(self, labels: list[str], value_pat: str, conf: float,
@@ -566,6 +568,59 @@ class BillTextParser:
             return result
         return {}
 
+    def _register_rows(self) -> list[tuple[float, float, float, bool]]:
+        """Meter rows on the newer LESCO bill: MF | PREVIOUS | PRESENT | UNITS.
+
+        A time-of-use meter prints two rows (peak and off-peak), and the bill's
+        units are both added together. The first number is MF, the multiplier,
+        never a reading. Returns (previous, present, units, repaired) per row."""
+        def leading(line: str) -> list[float]:
+            out: list[float] = []
+            for tok in line.replace("|", " ").split():
+                if not re.fullmatch(r"\d[\d,]*(?:\.\d+)?", tok):
+                    break
+                val = _num(tok)
+                if val is None:
+                    break
+                out.append(val)
+            return out
+
+        for i, line in enumerate(self.lines):
+            if not (re.search(r"\bMF", line) and "PREVIOUS" in line and "PRESENT" in line):
+                continue
+            self.mf_table = True
+            rows: list[tuple[float, float, float, bool]] = []
+            window = self.lines[i + 1:i + 7]
+            for j, nxt in enumerate(window):
+                if re.search(r"METER\s*NO|BILL\s*CHARGES", nxt):
+                    break
+                nums = leading(nxt)
+                if len(nums) == 2 and j + 1 < len(window):
+                    below = leading(window[j + 1])
+                    if len(below) == 1:            # present reading slipped to the next line
+                        nums.append(below[0])
+                if len(nums) < 3 or not nums[0].is_integer() or not 1 <= nums[0] <= 400:
+                    continue
+                mf, prev, cur = nums[:3]
+                printed = nums[3] if len(nums) > 3 else None
+                worked_out = (cur - prev) * mf
+                if printed is not None and abs(worked_out - printed) > 1:
+                    # one digit misread: trust the printed units and repair the reading
+                    fixed = prev + printed / mf
+                    a, b = f"{fixed:g}", f"{cur:g}"
+                    if (0 <= printed <= 20000 and len(a) == len(b)
+                            and sum(x != y for x, y in zip(a, b)) == 1):
+                        rows.append((prev, fixed, printed, True))
+                        continue
+                    if printed not in (prev, cur):
+                        continue
+                    printed = None                 # the same reading was picked up twice
+                if 0 <= worked_out <= 20000:
+                    rows.append((prev, cur, worked_out if printed is None else printed, False))
+            if rows:
+                return rows
+        return []
+
     def _readings_table(self) -> dict[str, Any]:
         """The meter table: PREVIOUS / PRESENT (/ MF) headers, values underneath.
 
@@ -574,6 +629,13 @@ class BillTextParser:
         Mapping by column order (and dropping alphanumeric tokens) avoids that.
         """
         result: dict[str, Any] = {}
+        rows = self._register_rows()
+        if rows:
+            result["meter_reading_previous"] = sum(r[0] for r in rows)
+            result["meter_reading_current"] = sum(r[1] for r in rows)
+            result["units_billed"] = sum(r[2] for r in rows)
+            self.meter_rows = rows
+            return result
         for i, line in enumerate(self.lines):
             if "PREVIOUS" not in line or ("READING" not in line and "READIN" not in line):
                 continue
@@ -693,7 +755,7 @@ class BillTextParser:
                 elif suffix == "R":
                     data["connection_class"] = "rural"
 
-        if "reference_number" not in data or not re.search(r"[UR]$", data.get("reference_number") or ""):
+        if not re.fullmatch(r"\d{14}[UR]", data.get("reference_number") or ""):
             # The label and its number often land in different columns or lines,
             # so the strict search above misses. A 14-digit token ending U/R is
             # unmistakable wherever it appears — transformer numbers have no
@@ -706,7 +768,7 @@ class BillTextParser:
                     _digits = re.sub(r"\D", "", _rm.group(1))
                     _suffix = _rm.group(1).strip()[-1]
                     _existing = re.sub(r"\D", "", data.get("reference_number") or "")
-                    if _existing and _existing != _digits:
+                    if len(_existing) == 14 and _existing != _digits:
                         continue
                     data["reference_number"] = _digits + _suffix
                     self.found["reference_number"] = (_digits + _suffix, 0.9)
@@ -802,6 +864,28 @@ class BillTextParser:
                         self.found["consumer_name"] = (_candidate, 0.82)
                     break
 
+        # The line holding "S/O" is the consumer's name, and the next line is the
+        # address. Without this, the sub-division above it was read as the name.
+        if not re.search(r"\b[SDWC]/O\b", (data.get("consumer_name") or "").upper()):
+            for _i, _line in enumerate(self.lines):
+                _cell = _line.split("|")[0].strip()
+                if not re.match(r"[A-Z][A-Z .]{2,40}\s[SDWC]/O\s+[A-Z]", _cell):
+                    continue
+                _old = data.get("consumer_name")
+                if _old and not data.get("sub_division"):
+                    data["sub_division"] = _old
+                    self.found["sub_division"] = (_old, 0.7)
+                data["consumer_name"] = _cell.title()
+                self.found["consumer_name"] = (data["consumer_name"], 0.82)
+                _next = self.lines[_i + 1].split("|")[0].strip() if _i + 1 < len(self.lines) else ""
+                if re.search(r"\d", _next) and re.search(r"[A-Z]{3}", _next) and not re.search(DATE_PAT, _next):
+                    data["address"] = _next.title()
+                    self.found["address"] = (data["address"], 0.78)
+                break
+        if re.search(r"TARIFF|CATEGORY", (data.get("sub_division") or "").upper()):
+            del data["sub_division"]
+            self.found.pop("sub_division", None)
+
         # ── tariff and connection ────────────────────────────────────────
         m = self._search([r"TARIFF\s*(?:CODE|CATEGORY)?", r"TARIFF"],
                          r"([A-Z] ?-?\d{1,2} ?[A-Z]? ?\(?\d{0,2}\)?T?)", 0.9, text=True)
@@ -824,6 +908,18 @@ class BillTextParser:
             if strip_field in top:
                 data[strip_field] = top[strip_field]
                 self.found[strip_field] = (top[strip_field], strip_conf)
+
+        # Newer grid: SAN LOAD sits above a cell holding only the load. The strip
+        # reader could pick up a stray digit from an Urdu label instead.
+        for _i, _line in enumerate(self.lines):
+            if not re.search(r"\bSAN\w*\.?\s*LOAD", _line):
+                continue
+            _cells = [c.strip() for ln in self.lines[_i + 1:_i + 3] for c in ln.split("|")]
+            _load = next((float(c) for c in _cells if re.fullmatch(r"\d{1,3}(?:\.\d+)?", c) and float(c) > 0), None)
+            if _load is not None:
+                data["sanctioned_load_kw"] = _load
+                self.found["sanctioned_load_kw"] = (_load, 0.85)
+            break
 
         load = None
         if "sanctioned_load_kw" not in data:
@@ -881,6 +977,17 @@ class BillTextParser:
 
         # ── readings and units (meter table by column order first) ─────────
         table_readings = self._readings_table()
+        if self.mf_table and not self.meter_rows:
+            # Other layouts with an MF column are read by position. Keep that only
+            # when the numbers agree with each other: ask, never guess.
+            _p = table_readings.get("meter_reading_previous")
+            _c = table_readings.get("meter_reading_current")
+            _u = table_readings.get("units_billed")
+            if (_p is not None and _c is not None and _c >= _p and not (_p < 10 and _c > 1000)
+                    and (_u is None or abs((_c - _p) - _u) <= 1)):
+                self.mf_table = False
+            else:
+                table_readings = {}
         for table_field, table_val in table_readings.items():
             if table_field.startswith("reading_date"):
                 data[table_field] = table_val
@@ -889,7 +996,25 @@ class BillTextParser:
                 data[table_field] = table_val
                 self.found[table_field] = (table_val, 0.88)
 
-        if "meter_reading_previous" not in data:
+        if len(self.meter_rows) > 1:
+            warnings.append(
+                "This meter has " + str(len(self.meter_rows)) + " rows of readings (peak and off-peak): "
+                + "; ".join(f"{r[0]:g} to {r[1]:g}" for r in self.meter_rows)
+                + ". BillSahi added them together, so the readings shown here are totals.")
+        if any(r[3] for r in self.meter_rows):
+            for _f in ("meter_reading_previous", "meter_reading_current"):
+                self.found[_f] = (data[_f], 0.6)
+            warnings.append("One meter reading was unclear, so it was worked out from the printed units. Please check it.")
+
+        if len(self.meter_rows) == 1 and re.match(r"A-?1B", (data.get("tariff_code") or "").upper()):
+            for _f in ("units_billed", "meter_reading_previous", "meter_reading_current"):
+                self.found[_f] = (data[_f], 0.6)
+            warnings.append("This tariff usually has two rows of meter readings (peak and off-peak), but only one "
+                            "could be read. Please check the units.")
+        if self.mf_table and not self.meter_rows:
+            warnings.append("The meter table could not be read clearly. Please type the two readings and the units.")
+
+        if "meter_reading_previous" not in data and not self.mf_table:
             prev_read = self._number_field("meter_reading_previous", [
                 r"PREV(?:IOUS)?\.?\s*(?:METER\s*)?READING(?!\s*DATE)(?!\s*DT)",
                 r"PREV\.?\s*READ(?:ING)?(?!\s*DATE)",
@@ -898,7 +1023,7 @@ class BillTextParser:
             if prev_read is not None:
                 data["meter_reading_previous"] = prev_read
 
-        if "meter_reading_current" not in data:
+        if "meter_reading_current" not in data and not self.mf_table:
             cur_read = self._number_field("meter_reading_current", [
                 r"(?:PRESENT|CURRENT|PRES\.?)\s*(?:METER\s*)?READING(?!\s*DATE)(?!\s*DT)",
                 r"PRES\.?\s*READ(?:ING)?(?!\s*DATE)",
@@ -906,7 +1031,7 @@ class BillTextParser:
             if cur_read is not None:
                 data["meter_reading_current"] = cur_read
 
-        if "units_billed" not in data:
+        if "units_billed" not in data and not self.mf_table:
             units = self._number_field("units_billed", [
                 r"(?:TOTAL\s*)?UNITS\s*(?:CONSUMED|BILLED|USED)?",
                 r"CONSUMPTION\s*(?:UNITS)?",
@@ -1069,6 +1194,22 @@ class BillTextParser:
             del data["taxes_total"]
             self.found.pop("taxes_total", None)
 
+        # Grand Total / Current Bill: take the cell that holds only an amount, and
+        # prefer the one that equals the charges plus the taxes.
+        _printed_sum = float(data.get("energy_charges") or 0) + float(data.get("taxes_total") or 0)
+        if "total_payable" not in data or (_printed_sum and "arrears" not in data
+                                           and abs(float(data["total_payable"]) - _printed_sum) > 2):
+            _amounts = [float(c.strip().replace(",", ""))
+                        for ln in self.lines if re.search(r"GRAND\s*TOTAL|CURRENT\s*BILL", ln)
+                        for c in ln.split("|") if re.fullmatch(r"\d[\d,]*(?:\.\d{1,2})?", c.strip())]
+            _sum = float(data.get("energy_charges") or 0) + float(data.get("taxes_total") or 0)
+            _pick = next((a for a in _amounts if _sum and abs(a - _sum) <= 2), None)
+            if _pick is None and len(_amounts) >= 2 and _amounts[0] == _amounts[1]:
+                _pick = _amounts[0]
+            if _pick:
+                data["total_payable"] = _pick
+                self.found["total_payable"] = (_pick, 0.82)
+
         if "total_payable" not in data and "payable_within_due_date" in data:
             data["total_payable"] = data["payable_within_due_date"]
             self.found["total_payable"] = (data["total_payable"], 0.82)
@@ -1100,7 +1241,7 @@ class BillTextParser:
             _yr = _bm_match.group(2)
             _bm_key = f"{_bm_match.group(1).title()}-{_yr if len(_yr) == 4 else '20' + _yr}"
         for mon in MONTHS:
-            for m in re.finditer(rf"\b({mon})[-\s']?(\d{{4}}|\d{{2}})(?!\d)[\s:\-|]*(\d[\d,]*)", hist_text):
+            for m in re.finditer(rf"\b({mon})[-\s']?(\d{{4}}|\d{{2}})(?!\d)[\s:\-|]*(?:[A-Z]{{2}}\b[\s|]*)?(\d[\d,]*)", hist_text):
                 year = m.group(2)
                 year = year if len(year) == 4 else "20" + year
                 key = f"{mon.title()}-{year}"

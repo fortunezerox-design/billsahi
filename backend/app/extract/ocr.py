@@ -108,6 +108,74 @@ def _engine_boxes(processed_rgb) -> tuple[list, list[float]]:
     return boxes, scores
 
 
+def _straighten(image):
+    """Turn a sideways or tilted photo upright before reading it.
+
+    The parser depends on table rows being level: even a 3 degree tilt puts a
+    label and its value on different lines. The text boxes themselves show the
+    tilt, so measure it on a small copy and rotate the original once."""
+    import math
+
+    import numpy as np
+    from PIL import ImageOps
+
+    image = ImageOps.exif_transpose(image)
+    if image.mode not in ("RGB", "L"):
+        image = image.convert("RGB")
+
+    def look(img):
+        small = img.copy()
+        small.thumbnail((1300, 1300))
+        result, _ = _engine()(np.array(preprocess_image(small)))
+        return [(item[0], str(item[1])) for item in result or []]
+
+    def words(items) -> int:
+        joined = " ".join(t for _, t in items).upper()
+        return sum(w in joined for w in ("LESCO", "ELECTRIC", "READING", "BILL", "UNITS", "METER",
+                                         "PAYABLE", "DATE", "TARIFF", "CONSUMER"))
+
+    def right_way_up(items):
+        """The reader turns single upside-down lines by itself, so only the order
+        of the sections on the page shows which way up the photo is."""
+        def middle(pattern):
+            ys = [sum(float(p[1]) for p in b) / 4 for b, t in items if re.search(pattern, t.upper())]
+            return sum(ys) / len(ys) if ys else None
+        top = middle(r"CONSUMER\s*DETAIL|METER\s*INFO|PREVIOUS\s*READ")
+        bottom = middle(r"BILL\s*HISTORY|GRAND\s*TOTAL|CURRENT\s*BILL")
+        return None if top is None or bottom is None else top < bottom
+
+    items = look(image)
+    if len(items) < 8:
+        return image
+
+    def size(box):
+        (x0, y0), (x1, y1), (x2, y2) = [(float(p[0]), float(p[1])) for p in box[:3]]
+        return math.hypot(x1 - x0, y1 - y0), math.hypot(x2 - x1, y2 - y1)
+
+    upright = sum(1 for b, _ in items
+                  if (max(float(p[1]) for p in b) - min(float(p[1]) for p in b))
+                  > 1.3 * (max(float(p[0]) for p in b) - min(float(p[0]) for p in b)))
+    if upright > 0.5 * len(items):                       # most text runs up the page
+        turns = [(img, look(img)) for img in (image.rotate(90, expand=True), image.rotate(-90, expand=True))]
+        image, items = max(turns, key=lambda t: (right_way_up(t[1]) is True, words(t[1])))
+    elif right_way_up(items) is False:
+        image = image.rotate(180, expand=True)
+        items = look(image)
+
+    angles = []
+    for b, _ in items:
+        w, h = size(b)
+        if w > 4 * h:
+            angles.append(math.degrees(math.atan2(float(b[1][1]) - float(b[0][1]), float(b[1][0]) - float(b[0][0]))))
+    if len(angles) >= 6:
+        tilt = sorted(angles)[len(angles) // 2]
+        if 1.2 <= abs(tilt) <= 30:
+            from PIL import Image
+            fill = 200 if image.mode == "L" else (200, 200, 200)
+            image = image.rotate(tilt, expand=True, resample=Image.BICUBIC, fillcolor=fill)
+    return image
+
+
 def _overlaps_existing(box, boxes) -> bool:
     """True if a box from another OCR pass covers the same patch of page:
     centres within half the smaller height and substantial x overlap.
@@ -143,6 +211,10 @@ def ocr_pil_image_to_text(image) -> tuple[str, float]:
     """
     from PIL import ImageOps
 
+    try:
+        image = _straighten(image)
+    except Exception:
+        pass    # an unstraightened photo can still be read
     processed = preprocess_image(image)
     boxes, scores = _engine_boxes(processed)
     if not boxes:

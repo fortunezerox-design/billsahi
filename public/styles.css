@@ -148,6 +148,7 @@ h3{font-size:16.5px;margin:0 0 4px;font-weight:800}
   text-decoration:none;transition:transform .1s, background .16s, box-shadow .16s;
 }
 .btn:active{transform:scale(.985)}
+[hidden]{display:none !important}
 .btn-huge{width:100%;min-height:60px;font-size:18px}
 .btn-primary{background:linear-gradient(135deg,var(--g700),var(--g500));color:#fff;box-shadow:0 4px 14px rgba(11,93,52,.26)}
 .btn-primary:hover{box-shadow:0 7px 20px rgba(11,93,52,.32)}
